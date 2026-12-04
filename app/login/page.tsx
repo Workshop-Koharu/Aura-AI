@@ -21,7 +21,7 @@ export default function LoginPage() {
         <LoginForm />
         <p className="auth-guest">계정 없이도 <Link href="/">Aura와 대화할 수 있어요</Link>.</p>
       </section>
-      <footer className="auth-footer">KCS · Koharu Coding Server</footer>
+      <footer className="auth-footer">KCS - Koharu Coding Server</footer>
     </main>
   );
 }

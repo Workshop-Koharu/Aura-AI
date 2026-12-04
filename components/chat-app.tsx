@@ -175,7 +175,7 @@ export default function ChatApp({ user }: Props) {
           ) : (
             <Link className="account-action login-action" href="/login"><LogIn size={16} /> 로그인</Link>
           )}
-          <div className="creator-label">KCS · Koharu Coding Server</div>
+          <div className="creator-label">KCS - Koharu Coding Server</div>
         </div>
       </aside>
 
