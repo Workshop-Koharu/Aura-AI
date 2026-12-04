@@ -25,7 +25,7 @@ export async function GET() {
   try {
     const response = await fetch(`${base}/health`, {
       cache: "no-store",
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(8000)
     });
     if (!response.ok) throw new Error(`inference health HTTP ${response.status}`);
     const payload = await response.json() as { status?: string; model?: string };
@@ -35,7 +35,8 @@ export async function GET() {
       { status: "ok", app: "aura-ai", model: payload.model ?? "ready", authConfigured },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch {
+  } catch (error) {
+    console.warn("[health] inference probe failed", error instanceof Error ? error.message : "unknown error");
     return NextResponse.json(
       { status: "degraded", app: "aura-ai", model: "unavailable", authConfigured },
       { status: 503, headers: { "Cache-Control": "no-store" } }
