@@ -120,7 +120,7 @@ export async function POST(request: Request) {
           return compact.reverse();
         })(),
         stream: false,
-        max_tokens: 1024,
+        max_tokens: 768,
         temperature: 0.7,
         top_p: 0.85,
         presence_penalty: 0.15

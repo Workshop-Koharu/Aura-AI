@@ -65,8 +65,8 @@ async def completions(body: dict[str, Any], authorization: str | None = Header(d
     else:
         messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
     options = {
-        "num_ctx": 4096,
-        "num_predict": min(max(int(body.get("max_tokens", 128)), 1), 128),
+        "num_ctx": 8192,
+        "num_predict": min(max(int(body.get("max_tokens", 768)), 1), 768),
         "temperature": min(max(float(body.get("temperature", 0.5)), 0.1), 1.0),
         "top_p": min(max(float(body.get("top_p", 0.85)), 0.1), 1.0),
         "repeat_penalty": 1.08,
@@ -88,7 +88,7 @@ async def completions(body: dict[str, Any], authorization: str | None = Header(d
             "object": "chat.completion",
             "created": int(time.time()),
             "model": MODEL_ID,
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "length" if result.get("done_reason") == "length" else "stop"}],
         }
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=502, detail=f"Local model returned HTTP {exc.response.status_code}") from exc
