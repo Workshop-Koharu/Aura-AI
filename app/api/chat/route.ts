@@ -86,6 +86,9 @@ export async function POST(request: Request) {
       conversationId = data.id;
     }
 
+    await supabase.from("conversations").update({ title: lastUserMessage.content.slice(0, 72), updated_at: new Date().toISOString() })
+      .eq("id", conversationId).eq("user_id", user.id).eq("title", "새 대화");
+
     const { error: saveError } = await supabase.from("messages").insert({
       conversation_id: conversationId,
       user_id: user.id,

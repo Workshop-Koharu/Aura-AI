@@ -52,10 +52,20 @@ export default function ChatApp({ user }: Props) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, loading]);
 
-  const startNewChat = () => {
+  const startNewChat = async () => {
     setMessages([]);
     setConversationId(null);
     setNotice("");
+    if (user) {
+      try {
+        const response = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "새 대화" }), cache: "no-store" });
+        const data = await response.json() as { conversation?: ConversationSummary; error?: string };
+        if (!response.ok || !data.conversation) throw new Error(data.error || "대화를 만들지 못했습니다.");
+        setConversationId(data.conversation.id);
+        router.push(`/?id=${encodeURIComponent(data.conversation.id)}`);
+        await refreshHistory();
+      } catch (error) { setNotice(error instanceof Error ? error.message : "대화를 만들지 못했습니다."); }
+    } else { router.push("/"); }
     inputRef.current?.focus();
   };
 
@@ -67,6 +77,7 @@ export default function ChatApp({ user }: Props) {
       const data = await response.json() as { messages?: ChatMessage[]; error?: string };
       if (!response.ok) throw new Error(data.error || "대화를 불러오지 못했어요.");
       setConversationId(id);
+      router.push(`/?id=${encodeURIComponent(id)}`);
       setMessages(data.messages ?? []);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "대화를 불러오지 못했어요.");
@@ -74,6 +85,14 @@ export default function ChatApp({ user }: Props) {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!user) return;
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (id && id !== conversationId && /^[0-9a-f-]{36}$/i.test(id)) queueMicrotask(() => void openConversation(id));
+    // Load the private conversation selected by its opaque UUID URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -98,7 +117,7 @@ export default function ChatApp({ user }: Props) {
       });
       const data = await response.json() as { content?: string; conversationId?: string; error?: string };
       if (!response.ok || !data.content) throw new Error(data.error || "답변을 가져오지 못했어요.");
-      if (data.conversationId) setConversationId(data.conversationId);
+      if (data.conversationId) { setConversationId(data.conversationId); router.replace(`/?id=${encodeURIComponent(data.conversationId)}`); }
       setMessages((current) => [...current, newMessage("assistant", data.content!)]);
       if (user) void refreshHistory();
     } catch (error) {
@@ -122,7 +141,7 @@ export default function ChatApp({ user }: Props) {
       setNotice("대화를 삭제하지 못했어요.");
       return;
     }
-    if (conversationId === id) startNewChat();
+    if (conversationId === id) { setMessages([]); setConversationId(null); router.replace("/"); }
     await refreshHistory();
   };
 
@@ -170,12 +189,13 @@ export default function ChatApp({ user }: Props) {
           {user ? (
             <>
               <div className="account-chip"><UserRound size={17} /><span>{user.email || "로그인 계정"}</span></div>
+              <Link className="account-action" href="/settings"><UserRound size={16} /> 계정 설정</Link>
               <button className="account-action" onClick={() => void signOut()}><LogOut size={16} /> 로그아웃</button>
             </>
           ) : (
             <Link className="account-action login-action" href="/login"><LogIn size={16} /> 로그인</Link>
           )}
-          <div className="creator-label">KCS - Koharu Coding Server</div>
+          <nav className="creator-label"><Link href="/privacy">개인정보 처리방침</Link> · <Link href="/terms">이용약관</Link><br/>KCS - Koharu Coding Server</nav>
         </div>
       </aside>
 
