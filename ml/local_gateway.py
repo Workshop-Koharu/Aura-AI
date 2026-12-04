@@ -1,6 +1,7 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import hmac
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -78,6 +79,8 @@ async def completions(body: dict[str, Any], authorization: str | None = Header(d
         response.raise_for_status()
         result = response.json()
         content = (result.get("message") or {}).get("content", "").strip()
+        content = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+", "", content)
+        content = re.sub(r"[ \t]{2,}", " ", content).strip()
         if not content:
             raise HTTPException(status_code=502, detail="Model returned an empty response")
         return {
