@@ -77,7 +77,7 @@ export async function POST(request: Request) {
       conversationId = data.id;
     } else {
       const { data, error } = await supabase.from("conversations")
-        .insert({ user_id: user.id, title: lastUserMessage.content.slice(0, 72), model: "aura-korean-1.7b" })
+        .insert({ user_id: user.id, title: "새 대화", model: "aura-korean-1.7b" })
         .select("id").single();
       if (error || !data) {
         console.error("[chat] conversation insert failed", error?.message ?? "empty result");
@@ -85,9 +85,6 @@ export async function POST(request: Request) {
       }
       conversationId = data.id;
     }
-
-    await supabase.from("conversations").update({ title: lastUserMessage.content.slice(0, 72), updated_at: new Date().toISOString() })
-      .eq("id", conversationId).eq("user_id", user.id).eq("title", "새 대화");
 
     const { error: saveError } = await supabase.from("messages").insert({
       conversation_id: conversationId,
@@ -110,15 +107,26 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: "aura-korean-1.7b",
-        messages: messages.map(({ role, content }) => ({ role, content })),
+        messages: (() => {
+          let budget = 18_000;
+          const recent = messages.slice(-16).reverse();
+          const compact = [] as Array<{ role: "user" | "assistant"; content: string }>;
+          for (const item of recent) {
+            if (budget <= 0) break;
+            const content = item.content.slice(-Math.min(item.content.length, budget));
+            compact.push({ role: item.role, content });
+            budget -= content.length;
+          }
+          return compact.reverse();
+        })(),
         stream: false,
-        max_tokens: 512,
+        max_tokens: 1024,
         temperature: 0.7,
         top_p: 0.85,
         presence_penalty: 0.15
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(52_000)
+      signal: AbortSignal.timeout(58_000)
     });
 
     const raw = await upstream.text();

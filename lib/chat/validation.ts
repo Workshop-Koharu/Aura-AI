@@ -1,6 +1,6 @@
 import type { ChatMessage } from "./types";
 
-const MAX_MESSAGES = 24;
+const MAX_MESSAGES = 100;
 const MAX_MESSAGE_LENGTH = 12_000;
 
 export function validateMessages(value: unknown): ChatMessage[] | null {

@@ -1,11 +1,11 @@
-﻿import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 import SettingsForm from "@/components/settings-form";
+import Image from "next/image";
 export const dynamic = "force-dynamic";
-export default async function SettingsPage() {
-  const supabase = await createClient(); const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
-  const { data: profile } = await supabase.from("profiles").select("display_name,locale").eq("id", data.user.id).maybeSingle();
-  return <main className="legal-page"><Link href="/">← Aura로 돌아가기</Link><h1>계정 설정</h1><p>계정 프로필과 로그인 정보를 관리합니다.</p><SettingsForm email={data.user.email ?? ""} nickname={profile?.display_name ?? String(data.user.user_metadata?.nickname ?? "")} /></main>;
+export default async function SettingsPage(){
+ const supabase=await createClient();const {data}=await supabase.auth.getUser();if(!data.user)redirect("/login");
+ const meta=data.user.user_metadata??{};
+ return <main className="settings-shell"><aside className="settings-rail"><Link href="/" className="settings-brand"><Image src="/aura-mark.png" alt="Aura" width={30} height={30}/>Aura</Link><p className="settings-rail-label">설정</p><a className="settings-nav active" href="#profile">계정 및 프로필</a><a className="settings-nav" href="#security">보안</a><a className="settings-nav" href="#preferences">환경 설정</a><div className="settings-rail-bottom"><Link href="/privacy">개인정보 처리방침</Link><Link href="/terms">이용약관</Link><span>KCS - Koharu Coding Server</span></div></aside><section className="settings-main"><header className="settings-header"><div><Link href="/" className="settings-back">← Aura로 돌아가기</Link><h1>설정</h1><p>계정과 프로필, 보안 정보를 관리하세요.</p></div></header><SettingsForm email={data.user.email??""} nickname={String(meta.nickname??meta.display_name??"")} avatarUrl={typeof meta.avatar_url==="string"?meta.avatar_url:""}/></section></main>;
 }
