@@ -1,6 +1,6 @@
-kaggle/
-ml/
-supabase/
+/kaggle/
+/ml/
+/supabase/
 *.ipynb
 *.jsonl
 README.md
