@@ -1,152 +1,159 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { validateMessages } from "@/lib/chat/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type Msg = { role: "user" | "assistant"; content: string };
+type ModelPayload = {
+  choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
+  response?: unknown;
+  output?: unknown;
+  message?: unknown;
+};
 
-function modelChatUrl(value: string) {
-  const trimmed = value.trim().replace(/\/+$/, "");
-  if (trimmed.endsWith("/v1/chat/completions") || trimmed.endsWith("/chat/completions")) return trimmed;
-  const base = trimmed.replace(/\/(health|v1\/models)$/, "");
-  return base + "/v1/chat/completions";
+function endpointUrl(value: string) {
+  const base = value.trim().replace(/\/+$/, "");
+  if (base.endsWith("/v1/chat/completions") || base.endsWith("/chat/completions")) return base;
+  return `${base.replace(/\/(health|v1\/models)$/, "")}/v1/chat/completions`;
 }
 
-function extractContent(payload: unknown): string | null {
-  const root = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
-  const choices = Array.isArray(root.choices) ? root.choices : [];
-  const first = choices[0] && typeof choices[0] === "object" ? choices[0] as Record<string, unknown> : {};
-  const message = first.message && typeof first.message === "object" ? first.message as Record<string, unknown> : {};
-  const rootMessage = root.message && typeof root.message === "object" ? root.message as Record<string, unknown> : {};
-  const value = message.content ?? first.text ?? rootMessage.content ??
-    root.message ?? root.response ?? root.output;
-  if (typeof value === "string") return value.trim() || null;
-  if (Array.isArray(value)) {
-    const text = value.map((part) => {
+function responseText(payload: ModelPayload): string | null {
+  const first = payload.choices?.[0];
+  const raw = first?.message?.content ?? first?.text ?? payload.response ?? payload.output ?? payload.message;
+  if (typeof raw === "string") return raw.trim() || null;
+  if (Array.isArray(raw)) {
+    const text = raw.map((part) => {
       if (typeof part === "string") return part;
       if (part && typeof part === "object" && "text" in part && typeof part.text === "string") return part.text;
       return "";
-    }).filter(Boolean).join("");
+    }).join("");
     return text.trim() || null;
   }
   return null;
 }
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { "Cache-Control": "no-store, max-age=0" } });
+const json = (data: unknown, status = 200) =>
+  NextResponse.json(data, { status, headers: { "Cache-Control": "no-store, max-age=0" } });
 
-export async function POST(request: NextRequest) {
-  let body: { messages?: Msg[]; conversationId?: string };
-  try { body = await request.json(); }
-  catch { return json({ error: "요청 형식이 올바르지 않습니다." }, 400); }
-
-  if (!Array.isArray(body.messages) || body.messages.length === 0) {
-    return json({ error: "메시지가 비어 있습니다." }, 400);
-  }
-  const messages = body.messages.filter((message): message is Msg =>
-    !!message && (message.role === "user" || message.role === "assistant") &&
-    typeof message.content === "string" && message.content.trim().length > 0
-  ).slice(-24);
-
-  if (!messages.length || messages.at(-1)?.role !== "user") {
-    return json({ error: "마지막 메시지는 사용자 입력이어야 합니다." }, 400);
-  }
-  if (messages.some((message) => message.content.length > 16000)) {
-    return json({ error: "메시지가 너무 깁니다." }, 413);
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "요청 형식이 올바르지 않습니다." }, 400);
   }
 
-  // Authentication is optional. Signed-in conversations are stored privately;
-  // guest conversations are processed without creating a database record.
-  let user: { id: string } | null = null;
+  if (!body || typeof body !== "object") return json({ error: "요청 형식이 올바르지 않습니다." }, 400);
+  const record = body as Record<string, unknown>;
+  const messages = validateMessages(record.messages);
+  if (!messages) return json({ error: "메시지 형식이 올바르지 않습니다." }, 400);
+
+  const endpoint = process.env.AURA_MODEL_API_URL;
+  const secret = process.env.AURA_GATEWAY_SECRET;
+  if (!endpoint || !secret) return json({ error: "AI 서버가 아직 준비되지 않았습니다." }, 503);
+
   let supabase: Awaited<ReturnType<typeof createClient>> | null = null;
+  let user: { id: string } | null = null;
   try {
     supabase = await createClient();
     const { data } = await supabase.auth.getUser();
-    user = data.user ? { id: data.user.id } : null;
+    if (data.user) user = { id: data.user.id };
   } catch (error) {
-    console.warn("[Aura chat] auth lookup unavailable; continuing as guest",
-      error instanceof Error ? error.message : "unknown");
+    console.warn("[chat] optional auth unavailable", error instanceof Error ? error.message : "unknown");
   }
 
-  let conversationId: string | undefined;
-  const latest = messages.at(-1)!;
+  let conversationId: string | null = null;
+  const lastUserMessage = messages.at(-1)!;
 
   if (user && supabase) {
-    if (body.conversationId) {
+    const requestedId = typeof record.conversationId === "string" ? record.conversationId : null;
+    if (requestedId) {
+      if (!/^[0-9a-f-]{36}$/i.test(requestedId)) return json({ error: "대화 ID가 올바르지 않습니다." }, 400);
       const { data, error } = await supabase.from("conversations")
-        .select("id").eq("id", body.conversationId).eq("user_id", user.id).maybeSingle();
+        .select("id").eq("id", requestedId).eq("user_id", user.id).maybeSingle();
       if (error || !data) return json({ error: "대화를 찾을 수 없습니다." }, 404);
       conversationId = data.id;
     } else {
       const { data, error } = await supabase.from("conversations")
-        .insert({ user_id: user.id, title: latest.content.slice(0, 80) || "새 대화" })
+        .insert({ user_id: user.id, title: lastUserMessage.content.slice(0, 72), model: "aura-korean-1.7b" })
         .select("id").single();
       if (error || !data) {
-        console.error("[Aura chat] conversation create failed", error?.message ?? "empty result");
+        console.error("[chat] conversation insert failed", error?.message ?? "empty result");
         return json({ error: "대화를 저장하지 못했습니다." }, 500);
       }
       conversationId = data.id;
     }
 
     const { error: saveError } = await supabase.from("messages").insert({
-      conversation_id: conversationId, user_id: user.id, role: "user", content: latest.content,
+      conversation_id: conversationId,
+      user_id: user.id,
+      role: "user",
+      content: lastUserMessage.content
     });
-    if (saveError) return json({ error: "사용자 메시지를 저장하지 못했습니다.", conversationId }, 500);
-    await supabase.from("conversations").update({ updated_at: new Date().toISOString() })
-      .eq("id", conversationId).eq("user_id", user.id);
+    if (saveError) {
+      console.error("[chat] user message insert failed", saveError.message);
+      return json({ error: "메시지를 저장하지 못했습니다." }, 500);
+    }
   }
 
-  const endpoint = process.env.AURA_MODEL_API_URL || process.env.AURA_INFERENCE_URL || "";
-  const key = process.env.AURA_GATEWAY_SECRET || process.env.AURA_MODEL_API_KEY || "";
-  if (!endpoint) return json({ error: "모델 추론 서버 주소가 설정되지 않았습니다.", ...(conversationId ? { conversationId } : {}) }, 503);
-
   try {
-    const upstream = await fetch(modelChatUrl(endpoint), {
+    const upstream = await fetch(endpointUrl(endpoint), {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-      body: JSON.stringify({ model: "aura", messages, stream: false, max_tokens: 160, temperature: 0.55 }),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${secret}`
+      },
+      body: JSON.stringify({
+        model: "aura-korean-1.7b",
+        messages: messages.map(({ role, content }) => ({ role, content })),
+        stream: false,
+        max_tokens: 512,
+        temperature: 0.7,
+        top_p: 0.85,
+        presence_penalty: 0.15
+      }),
       cache: "no-store",
-      signal: AbortSignal.timeout(55000),
+      signal: AbortSignal.timeout(52_000)
     });
+
     const raw = await upstream.text();
-    let payload: unknown = null;
-    try { payload = raw ? JSON.parse(raw) as unknown : null; } catch { /* handled below */ }
+    let payload: ModelPayload | null = null;
+    try { payload = raw ? JSON.parse(raw) as ModelPayload : null; } catch { /* handled as invalid response */ }
 
     if (!upstream.ok) {
-      const errorBody = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
-      const errorInfo = errorBody.error && typeof errorBody.error === "object"
-        ? errorBody.error as Record<string, unknown> : {};
-      console.error("[Aura chat] inference upstream failed", {
-        status: upstream.status, detail: String(errorBody.detail || errorInfo.message || `HTTP ${upstream.status}`).slice(0, 300),
-      });
-      return json({ error: upstream.status === 403
-        ? "모델 서버 인증이 거부되었습니다. 운영 설정을 확인 중입니다."
-        : "모델 서버 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.",
-        ...(conversationId ? { conversationId } : {}) }, 502);
+      console.error("[chat] model request failed", upstream.status, raw.slice(0, 240));
+      const message = upstream.status === 401 || upstream.status === 403
+        ? "AI 서버 인증 설정을 확인해야 합니다."
+        : upstream.status === 429
+          ? "AI 서버가 바쁩니다. 잠시 후 다시 시도해 주세요."
+          : "AI 서버에서 오류가 발생했습니다.";
+      return json({ error: message }, 502);
     }
 
-    const content = extractContent(payload);
-    if (!content) return json({ error: "모델 서버에서 답변 텍스트를 받지 못했습니다.", ...(conversationId ? { conversationId } : {}) }, 502);
+    const content = payload ? responseText(payload) : null;
+    if (!content) {
+      console.error("[chat] empty model response", raw.slice(0, 240));
+      return json({ error: "AI 서버가 빈 답변을 반환했습니다." }, 502);
+    }
 
     if (user && supabase && conversationId) {
       const { error } = await supabase.from("messages").insert({
-        conversation_id: conversationId, user_id: user.id, role: "assistant", content,
+        conversation_id: conversationId,
+        user_id: user.id,
+        role: "assistant",
+        content
       });
-      if (error) {
-        console.error("[Aura chat] assistant message save failed", error.message);
-        return json({ error: "AI 답변 저장에 실패했습니다.", conversationId }, 500);
-      }
+      if (error) console.error("[chat] assistant message persistence failed", error.message);
       await supabase.from("conversations").update({ updated_at: new Date().toISOString() })
         .eq("id", conversationId).eq("user_id", user.id);
     }
 
-    return json({ content, ...(conversationId ? { conversationId } : {}) });
+    return json({ content, conversationId });
   } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    console.error("[Aura chat] inference request failed", timedOut ? "timeout" : error instanceof Error ? error.message : "unknown");
-    return json({ error: timedOut ? "모델 응답 시간이 초과되었습니다." : "모델 서버에 연결할 수 없습니다.",
-      ...(conversationId ? { conversationId } : {}) }, 502);
+    const timeout = error instanceof Error && error.name === "TimeoutError";
+    console.error("[chat] model connection failed", timeout ? "timeout" : error instanceof Error ? error.message : "unknown");
+    return json({ error: timeout ? "AI 답변 시간이 초과되었습니다." : "AI 서버에 연결할 수 없습니다." }, 502);
   }
 }

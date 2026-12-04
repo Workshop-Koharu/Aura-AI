@@ -4,22 +4,22 @@ import { createClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST() {
-  const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
+export async function GET() {
+  try {
+    const supabase = await createClient();
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) return NextResponse.json({ conversations: [] }, { headers: { "Cache-Control": "no-store" } });
+
+    const { data, error } = await supabase.from("conversations")
+      .select("id,title,updated_at")
+      .eq("user_id", auth.user.id)
+      .order("updated_at", { ascending: false })
+      .limit(50);
+
+    if (error) throw error;
+    return NextResponse.json({ conversations: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("[conversations] list failed", error instanceof Error ? error.message : "unknown");
+    return NextResponse.json({ error: "대화 목록을 불러오지 못했습니다." }, { status: 500 });
   }
-  const { data, error } = await supabase
-    .from("conversations")
-    .insert({ user_id: user.id, title: "새 대화" })
-    .select("id")
-    .single();
-  if (error || !data) {
-    console.error("[Aura conversations] create failed", error?.message ?? "empty result");
-    return NextResponse.json({ error: "새 대화를 만들지 못했습니다." }, { status: 500 });
-  }
-  return NextResponse.json({ conversationId: data.id }, {
-    headers: { "Cache-Control": "no-store, max-age=0" },
-  });
 }

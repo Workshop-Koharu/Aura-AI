@@ -1,0 +1,13 @@
+{
+  "id": "koharu81/aura-ai-korean-sft-v1-qwen3-1-7b-qlora",
+  "title": "Aura AI Korean SFT v1 Qwen3 1.7B QLoRA",
+  "code_file": "train.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "koharu81/aura-korean-sft-v1"
+  ]
+}

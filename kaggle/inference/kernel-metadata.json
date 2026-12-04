@@ -1,0 +1,14 @@
+{
+  "id": "koharu81/aura-ai-inference-v1",
+  "title": "Aura AI Inference v1",
+  "code_file": "inference.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "koharu81/aura-qwen3-1-7b-ko-lora",
+    "koharu81/aura-ai-runtime-v1"
+  ]
+}

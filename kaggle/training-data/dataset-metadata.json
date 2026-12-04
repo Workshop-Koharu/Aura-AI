@@ -1,0 +1,10 @@
+{
+  "title": "Aura Korean SFT Dataset v1",
+  "id": "koharu81/aura-korean-sft-v1",
+  "licenses": [
+    {
+      "name": "Apache 2.0"
+    }
+  ],
+  "description": "Korean supervised fine-tuning dataset curated from CarrotAI/ko-instruction-dataset (Apache-2.0) with a small set of original Aura identity and conversational examples. Train/validation split is deterministic."
+}
