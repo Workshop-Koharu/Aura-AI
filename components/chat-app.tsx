@@ -2,18 +2,29 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState, DragEvent } from "react";
 import { useRouter } from "next/navigation";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeHighlight from "rehype-highlight";
+import { createWorker } from "tesseract.js";
 import {
   ArrowUp, LogIn, LogOut, MessageSquare, Plus, Trash2, PanelLeftClose,
-  PanelLeftOpen, LoaderCircle, UserRound, X
+  PanelLeftOpen, LoaderCircle, UserRound, X, FileText,
+  File as FileIcon, Copy, Check, Brain, UploadCloud
 } from "lucide-react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
 
 type Props = { user: { id: string; email: string | null; nickname: string; avatarUrl: string | null } | null };
+type Attachment = { id: string; file: File; name: string; kind: "image" | "text" | "file"; preview?: string; extracted?: string; status: "ready" | "processing" | "error" };
 function newMessage(role: ChatMessage["role"], content: string): ChatMessage {
   return { id: crypto.randomUUID(), role, content, created_at: new Date().toISOString() };
+}
+function CodePre({ children }: { children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const text = Children.toArray(children).map(child => isValidElement<{ children?: ReactNode }>(child) ? String(child.props.children ?? "") : "").join("");
+  return <div className="markdown-code-wrap"><div className="markdown-code-toolbar"><span>코드</span><button type="button" onClick={() => { void navigator.clipboard.writeText(String(text)); setCopied(true); window.setTimeout(() => setCopied(false), 1400); }}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? "복사됨" : "복사"}</button></div><pre>{children}</pre></div>;
 }
 
 export default function ChatApp({ user }: Props) {
@@ -26,6 +37,11 @@ export default function ChatApp({ user }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notice, setNotice] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [reasoningMode, setReasoningMode] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -36,242 +52,130 @@ export default function ChatApp({ user }: Props) {
       if (!response.ok) return;
       const data = await response.json() as { conversations?: ConversationSummary[] };
       setConversations(data.conversations ?? []);
-    } catch {
-      setNotice("대화 목록을 불러오지 못했어요.");
-    }
+    } catch { setNotice("대화 목록을 불러오지 못했어요."); }
   }, [user]);
 
-  useEffect(() => {
-    if (user) {
-      // This synchronizes remote history after authentication; state changes only after the network response.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      void refreshHistory();
-    }
-  }, [user, refreshHistory]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, loading]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (user) void refreshHistory(); }, [user, refreshHistory]);
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, loading]);
 
   const startNewChat = () => {
-    setMessages([]);
-    setConversationId(null);
-    setNotice("");
-    router.replace("/");
-    inputRef.current?.focus();
+    setMessages([]); setConversationId(null); setNotice(""); setAttachments([]);
+    router.replace("/"); inputRef.current?.focus();
   };
 
   const openConversation = async (id: string) => {
-    setLoading(true);
-    setNotice("");
+    setLoading(true); setNotice("");
     try {
       const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { cache: "no-store" });
       const data = await response.json() as { messages?: ChatMessage[]; error?: string };
       if (!response.ok) throw new Error(data.error || "대화를 불러오지 못했어요.");
-      setConversationId(id);
-      router.push(`/?id=${encodeURIComponent(id)}`);
-      setMessages(data.messages ?? []);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "대화를 불러오지 못했어요.");
-    } finally {
-      setLoading(false);
-    }
+      setConversationId(id); router.push(`/?id=${encodeURIComponent(id)}`); setMessages(data.messages ?? []);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "대화를 불러오지 못했어요."); }
+    finally { setLoading(false); }
   };
 
   useEffect(() => {
     if (!user) return;
     const id = new URLSearchParams(window.location.search).get("id");
     if (id && id !== conversationId && /^[0-9a-f-]{36}$/i.test(id)) queueMicrotask(() => void openConversation(id));
-    // Load the private conversation selected by its opaque UUID URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  const addFiles = async (files: FileList | File[]) => {
+    const selected = Array.from(files).slice(0, 8);
+    for (const file of selected) {
+      const id = crypto.randomUUID();
+      const isImage = file.type.startsWith("image/");
+      const isText = file.type.startsWith("text/") || /\.(txt|md|json|csv|log|py|js|ts|tsx|jsx|html|css|sql)$/i.test(file.name);
+      const item: Attachment = { id, file, name: file.name, kind: isImage ? "image" : isText ? "text" : "file", preview: isImage ? URL.createObjectURL(file) : undefined, status: isImage || isText ? "processing" : "ready" };
+      setAttachments(current => [...current, item]);
+      try {
+        let extracted = "";
+        if (isText) extracted = (await file.text()).slice(0, 24000);
+        else if (isImage) {
+          const worker = await createWorker("kor+eng");
+          try { const result = await worker.recognize(file); extracted = result.data.text.trim(); }
+          finally { await worker.terminate(); }
+          const dims = await new Promise<string>(resolve => { const img = new window.Image(); img.onload = () => resolve(`이미지 크기: ${img.naturalWidth}×${img.naturalHeight}`); img.onerror = () => resolve("이미지 파일"); img.src = URL.createObjectURL(file); });
+          extracted = [dims, extracted ? `OCR 텍스트:\n${extracted}` : "이미지에서 인식된 텍스트가 없습니다."].join("\n");
+        }
+        setAttachments(current => current.map(a => a.id === id ? { ...a, extracted, status: "ready" } : a));
+      } catch {
+        setAttachments(current => current.map(a => a.id === id ? { ...a, status: "error" } : a));
+      }
+    }
+  };
+
+  const removeAttachment = (id: string) => setAttachments(current => {
+    const item = current.find(a => a.id === id);
+    if (item?.preview) URL.revokeObjectURL(item.preview);
+    return current.filter(a => a.id !== id);
+  });
+
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
-    const content = input.trim();
-    if (!content || loading) return;
-
+    const prompt = input.trim();
+    if ((!prompt && !attachments.length) || loading) return;
+    if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
+    const attachmentContext = attachments.map(a => `[첨부 파일: ${a.name}]\n${a.extracted || (a.kind === "file" ? "이 파일 형식은 텍스트 추출을 지원하지 않습니다." : "")}`).join("\n\n");
+    const content = [prompt.slice(0, 3500), attachmentContext.slice(0, 8000)].filter(Boolean).join("\n\n").slice(0, 11500);
     const nextMessages = [...messages, newMessage("user", content)];
-    setMessages(nextMessages);
-    setInput("");
-    setLoading(true);
-    setNotice("");
-
+    setMessages(nextMessages); setInput(""); setAttachments([]); setLoading(true); setNotice(""); setToolsOpen(false);
     try {
       const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          messages: nextMessages.map(({ role, content: text }) => ({ role, content: text })),
-          conversationId
-        }),
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ messages: nextMessages.map(({ role, content: text }) => ({ role, content: text })), conversationId, reasoningMode }),
         cache: "no-store"
       });
       const data = await response.json() as { content?: string; conversationId?: string; error?: string };
       if (!response.ok || !data.content) throw new Error(data.error || "답변을 가져오지 못했어요.");
       if (data.conversationId) {
-        setConversationId(data.conversationId);
-        router.replace(`/?id=${encodeURIComponent(data.conversationId)}`);
-        if (!conversationId) {
-          void fetch(`/api/conversations/${encodeURIComponent(data.conversationId)}/title`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ firstUserMessage: content, assistantMessage: data.content }), cache: "no-store"
-          }).then(() => refreshHistory());
-        }
+        setConversationId(data.conversationId); router.replace(`/?id=${encodeURIComponent(data.conversationId)}`);
+        if (!conversationId) void fetch(`/api/conversations/${encodeURIComponent(data.conversationId)}/title`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firstUserMessage: prompt || "첨부 파일 분석", assistantMessage: data.content }), cache: "no-store" }).then(() => refreshHistory());
       }
-      setMessages((current) => [...current, newMessage("assistant", data.content!)]);
+      setMessages(current => [...current, newMessage("assistant", data.content!)]);
       if (user) void refreshHistory();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "연결에 실패했어요. 잠시 후 다시 시도해 주세요.");
-    } finally {
-      setLoading(false);
-      inputRef.current?.focus();
-    }
+    } catch (error) { setNotice(error instanceof Error ? error.message : "연결에 실패했어요. 잠시 후 다시 시도해 주세요."); }
+    finally { setLoading(false); inputRef.current?.focus(); }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void sendMessage();
-    }
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(); }
   };
-
+  const onDrop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files); };
   const deleteConversation = async (id: string) => {
     const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (!response.ok) {
-      setNotice("대화를 삭제하지 못했어요.");
-      return;
-    }
+    if (!response.ok) { setNotice("대화를 삭제하지 못했어요."); return; }
     if (conversationId === id) { setMessages([]); setConversationId(null); router.replace("/"); }
     await refreshHistory();
   };
-
-  const signOut = async () => {
-    const supabase = createSupabaseClient();
-    await supabase.auth.signOut();
-    router.refresh();
-  };
+  const signOut = async () => { await createSupabaseClient().auth.signOut(); router.refresh(); };
 
   return (
     <main className={`app-frame ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
       <aside className="sidebar">
-        <div className="sidebar-top">
-          <Link href="/" className="brand">
-            <Image src="/aura-mark.png" alt="Aura" width={34} height={34} priority />
-            <span>Aura</span>
-          </Link>
-          <button className="icon-button sidebar-toggle" onClick={() => setSidebarOpen(false)} aria-label="사이드바 닫기">
-            <PanelLeftClose size={18} />
-          </button>
-        </div>
-
-        <button className="new-chat-button" onClick={startNewChat}>
-          <Plus size={17} /> 새 대화
-        </button>
-
+        <div className="sidebar-top"><Link href="/" className="brand"><Image src="/aura-mark.png" alt="Aura" width={34} height={34} priority/><span>Aura</span></Link><button className="icon-button sidebar-toggle" onClick={() => setSidebarOpen(false)} aria-label="사이드바 닫기"><PanelLeftClose size={18}/></button></div>
+        <button className="new-chat-button" onClick={startNewChat}><Plus size={17}/> 새 대화</button>
         <div className="history-heading">최근 대화</div>
-        <div className="history-list">
-          {user ? conversations.map((item) => (
-            <div className={`history-item ${conversationId === item.id ? "active" : ""}`} key={item.id}>
-              <button onClick={() => void openConversation(item.id)} title={item.title}>
-                <MessageSquare size={15} />
-                <span>{item.title || "새 대화"}</span>
-              </button>
-              <button className="history-delete" onClick={() => void deleteConversation(item.id)} aria-label="대화 삭제">
-                <Trash2 size={14} />
-              </button>
-            </div>
-          )) : (
-            <p className="history-empty">로그인하면 대화 기록을 계정에 저장할 수 있어요.</p>
-          )}
-        </div>
-
-        <div className="sidebar-bottom">
-          {user ? (
-            <div className="profile-menu-wrap">
-              <button className="profile-trigger" onClick={() => setProfileOpen(v => !v)} aria-expanded={profileOpen}>
-                {user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={34} height={34} unoptimized className="profile-avatar" /> : <span className="profile-avatar profile-initial">{(user.nickname || "U").slice(0,1).toUpperCase()}</span>}
-                <span className="profile-trigger-copy"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></span><span className="profile-chevron">⌃</span>
-              </button>
-              {profileOpen && <div className="profile-popover">
-                <div className="profile-popover-head">{user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={34} height={34} unoptimized className="profile-avatar" /> : <span className="profile-avatar profile-initial">{(user.nickname || "U").slice(0,1).toUpperCase()}</span>}<span><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></span></div>
-                <Link className="account-action" href="/settings"><UserRound size={16}/> 설정</Link>
-                <button className="account-action" onClick={() => void signOut()}><LogOut size={16}/> 로그아웃</button>
-              </div>}
-            </div>
-          ) : (
-            <Link className="account-action login-action" href="/login"><LogIn size={16} /> 로그인</Link>
-          )}
-          <nav className="creator-label"><Link href="/privacy">개인정보 처리방침</Link> · <Link href="/terms">이용약관</Link><br/>KCS - Koharu Coding Server</nav>
-        </div>
+        <div className="history-list">{user ? conversations.map(item => <div className={`history-item ${conversationId === item.id ? "active" : ""}`} key={item.id}><button onClick={() => void openConversation(item.id)} title={item.title}><MessageSquare size={15}/><span>{item.title || "새 대화"}</span></button><button className="history-delete" onClick={() => void deleteConversation(item.id)} aria-label="대화 삭제"><Trash2 size={14}/></button></div>) : <p className="history-empty">로그인하면 대화 기록을 계정에 저장할 수 있어요.</p>}</div>
+        <div className="sidebar-bottom">{user ? <div className="profile-menu-wrap"><button className="profile-trigger" onClick={() => setProfileOpen(v => !v)} aria-expanded={profileOpen}>{user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={34} height={34} unoptimized className="profile-avatar"/> : <span className="profile-avatar profile-initial">{(user.nickname || "U").slice(0,1).toUpperCase()}</span>}<span className="profile-trigger-copy"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></span><span className="profile-chevron">⌃</span></button>{profileOpen && <div className="profile-popover"><div className="profile-popover-head"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></div><Link className="account-action" href="/settings"><UserRound size={16}/> 설정</Link><button className="account-action" onClick={() => void signOut()}><LogOut size={16}/> 로그아웃</button></div>}</div> : <Link className="account-action login-action" href="/login"><LogIn size={16}/> 로그인</Link>}<nav className="creator-label"><Link href="/privacy">개인정보 처리방침</Link> · <Link href="/terms">이용약관</Link><br/>KCS - Koharu Coding Server</nav></div>
       </aside>
 
       <section className="chat-panel">
-        <header className="chat-topbar">
-          <div className="topbar-left">
-            {!sidebarOpen && <button className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="사이드바 열기"><PanelLeftOpen size={18} /></button>}
-            <span className="model-name"><span className="status-dot" /> Aura <span className="model-version">한국어 AI</span></span>
-          </div>
-          <div className="topbar-right">
-            {!user && <Link className="topbar-login" href="/login">로그인 <LogIn size={15} /></Link>}
-          </div>
-        </header>
-
-        <div className="conversation-scroll">
-          {messages.length === 0 ? (
-            <div className="welcome">
-              <div className="welcome-mark"><Image src="/aura-mark.png" alt="" width={54} height={54} priority /></div>
-              <span className="eyebrow">A NEW KIND OF CONVERSATION</span>
-              <h1>무엇이든 물어보세요.</h1>
-              <p>Aura가 생각을 정리하고, 배우고, 만드는 일을 함께할게요.</p>
-              <div className="prompt-grid">
-                {[
-                  ["아이디어 정리", "새 프로젝트 아이디어를 같이 구체화해 줘"],
-                  ["코드 도움", "복잡한 코드를 단계별로 설명해 줘"],
-                  ["새로운 학습", "오늘 배울 만한 흥미로운 주제를 추천해 줘"]
-                ].map(([title, prompt]) => (
-                  <button className="prompt-card" key={title} onClick={() => setInput(prompt)}>
-                    <span>{title}</span><ArrowUp size={15} />
-                    <small>{prompt}</small>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="message-list">
-              {messages.map((message) => (
-                <article className={`message-row ${message.role}`} key={message.id}>
-                  {message.role === "assistant" && <div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25} /></div>}
-                  <div className="message-content">
-                    {message.role === "user" && <div className="message-role">나</div>}
-                    <div className="message-text">{message.content}</div>
-                  </div>
-                </article>
-              ))}
-              {loading && <div className="message-row assistant"><div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25} /></div><div className="thinking"><span /><span /><span /></div></div>}
-              <div ref={bottomRef} />
-            </div>
-          )}
+        <header className="chat-topbar"><div className="topbar-left">{!sidebarOpen && <button className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="사이드바 열기"><PanelLeftOpen size={18}/></button>}<span className="model-name"><span className="status-dot"/> Aura <span className="model-version">한국어 AI</span></span></div><div className="topbar-right">{reasoningMode && <span className="reasoning-active"><Brain size={14}/> 설명 강화</span>}{!user && <Link className="topbar-login" href="/login">로그인 <LogIn size={15}/></Link>}</div></header>
+        <div className={`conversation-scroll ${dragging ? "drop-active" : ""}`} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }} onDrop={onDrop}>
+          {dragging && <div className="drop-overlay"><UploadCloud size={30}/><strong>파일을 여기에 놓으세요</strong><span>이미지, 텍스트, 코드 파일</span></div>}
+          {messages.length === 0 ? <div className="welcome"><div className="welcome-mark"><Image src="/aura-mark.png" alt="" width={54} height={54} priority/></div><span className="eyebrow">A NEW KIND OF CONVERSATION</span><h1>무엇이든 물어보세요.</h1><p>Aura가 생각을 정리하고, 배우고, 만드는 일을 함께할게요.</p><div className="prompt-grid">{[["아이디어 정리","새 프로젝트 아이디어를 같이 구체화해 줘"],["코드 도움","복잡한 코드를 단계별로 설명해 줘"],["이미지·문서 분석","첨부한 이미지에서 글자를 읽고 내용을 정리해 줘"]].map(([title,prompt])=><button className="prompt-card" key={title} onClick={() => setInput(prompt)}><span>{title}</span><ArrowUp size={15}/><small>{prompt}</small></button>)}</div></div> : <div className="message-list">{messages.map(message=><article className={`message-row ${message.role}`} key={message.id}>{message.role === "assistant" && <div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div>}<div className="message-content">{message.role === "user" && <div className="message-role">나</div>}<div className="message-text">{message.role === "assistant" ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ pre: ({children}) => <CodePre>{children}</CodePre>, a: ({href,children}) => <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>{message.content}</ReactMarkdown> : message.content}</div></div></article>)}{loading && <div className="message-row assistant"><div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div><div className="thinking"><span/><span/><span/></div></div>}<div ref={bottomRef}/></div>}
         </div>
-
         <div className="composer-wrap">
-          {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14} /></button></div>}
-          <form className="composer" onSubmit={(event) => void sendMessage(event)}>
-            <textarea
-              ref={inputRef}
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Aura에게 메시지 보내기"
-              rows={1}
-              maxLength={12000}
-              aria-label="메시지 입력"
-            />
+          {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14}/></button></div>}
+          {attachments.length > 0 && <div className="attachment-tray">{attachments.map(a=><div className="attachment-chip" key={a.id}>{a.preview ? <Image src={a.preview} alt="" width={34} height={34} unoptimized/> : a.kind === "text" ? <FileText size={18}/> : <FileIcon size={18}/>}<span><strong>{a.name}</strong><small>{a.status === "processing" ? "OCR·파일 분석 중…" : a.status === "error" ? "분석 실패" : a.extracted ? "분석 완료" : "첨부됨"}</small></span><button onClick={() => removeAttachment(a.id)} aria-label="첨부 제거"><X size={14}/></button></div>)}</div>}
+          <form className="composer" onSubmit={event => void sendMessage(event)}>
+            <textarea ref={inputRef} value={input} onChange={event => setInput(event.target.value)} onKeyDown={onKeyDown} placeholder="Aura에게 메시지 보내기" rows={1} maxLength={12000} aria-label="메시지 입력"/>
             <div className="composer-bottom">
-              <span className="composer-hint">{user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span>
-              <button className="send-button" type="submit" disabled={!input.trim() || loading} aria-label="메시지 전송">
-                {loading ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={19} />}
-              </button>
+              <div className="composer-tools"><div className="composer-tool-wrap"><button className="composer-tool" type="button" aria-label="첨부 및 도구" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}><Plus size={19}/></button>{toolsOpen && <div className="composer-popover"><button type="button" onClick={() => fileRef.current?.click()}><UploadCloud size={17}/><span><strong>파일 업로드</strong><small>이미지, 문서, 코드 파일 선택</small></span></button><button type="button" onClick={() => { setReasoningMode(v => !v); setToolsOpen(false); }}><Brain size={17}/><span><strong>설명 강화 모드</strong><small>답변의 근거와 풀이를 더 자세히 요청</small></span><span className={`toggle-dot ${reasoningMode ? "on" : ""}`}/></button></div>}</div><input ref={fileRef} hidden type="file" multiple accept="image/*,.txt,.md,.json,.csv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql" onChange={e => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }}/><span className="composer-hint">{user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span></div>
+              <button className="send-button" type="submit" disabled={(!input.trim() && !attachments.length) || loading || attachments.some(a => a.status === "processing")} aria-label="메시지 전송">{loading ? <LoaderCircle size={18} className="spin"/> : <ArrowUp size={19}/>}</button>
             </div>
           </form>
           <p className="disclaimer">Aura는 AI이므로 답변에 오류가 있을 수 있어요. 중요한 정보는 확인해 주세요.</p>
