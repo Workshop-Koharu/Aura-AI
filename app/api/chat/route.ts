@@ -213,7 +213,6 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: "aura-korean-1.7b",
         messages: endpointMessages,
-        stream: false,
         max_tokens: 512,
         temperature: 0.7,
         top_p: 0.85,
