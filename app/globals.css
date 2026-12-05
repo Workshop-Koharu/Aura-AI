@@ -396,3 +396,27 @@ html:has(.app-frame), body:has(.app-frame) { height: 100%; overflow: hidden; }
   .conversation-scroll { padding-bottom: 14px; }
   .composer-wrap { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
+
+/* User-configurable chat presentation */
+.app-frame.aura-compact .message-row { margin-top: 14px; margin-bottom: 14px; }
+.app-frame.aura-font-small .message-text { font-size: 13px; }
+.app-frame.aura-font-large .message-text { font-size: 17px; }
+.app-frame.aura-high-contrast { --muted: #c5c2d1; --subtle: #aaa6b8; --line: rgba(255,255,255,.18); }
+.app-frame.aura-reduce-motion *, .app-frame.aura-reduce-motion *::before, .app-frame.aura-reduce-motion *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+.message-timestamp { display: block; margin-top: 7px; color: var(--subtle); font-size: 10px; }
+:root[data-aura-theme="light"] {
+  color-scheme: light; --bg: #f6f6fa; --panel: #ffffff; --panel-soft: #f0eff5;
+  --panel-hover: #e9e7f0; --line: rgba(30,25,50,.12); --text: #24212e; --muted: #5f5b6c; --subtle: #777284;
+}
+:root[data-aura-theme="light"] body, :root[data-aura-theme="light"] .app-frame { background: var(--bg); color: var(--text); }
+:root[data-aura-theme="light"] .sidebar, :root[data-aura-theme="light"] .chat-topbar { background: #fff; color: var(--text); }
+:root[data-aura-theme="light"] .message-text, :root[data-aura-theme="light"] .ai-setting-copy { color: var(--text); }
+
+.app-frame.aura-compact .message-text table { margin-block: 10px; }
+.app-frame.aura-compact .message-text p { margin-block: 7px; }
+.app-frame.aura-high-contrast .message-text { color: #fff; }
+.app-frame.aura-font-small .message-text p, .app-frame.aura-font-small .message-text li { font-size: 13px; }
+.app-frame.aura-font-large .message-text p, .app-frame.aura-font-large .message-text li { font-size: 17px; }
+.app-frame .message-text table { max-width: 100%; }
+
+.app-frame.aura-narrow-tables .message-text table { display: block; width: max-content; max-width: 100%; overflow-x: auto; }

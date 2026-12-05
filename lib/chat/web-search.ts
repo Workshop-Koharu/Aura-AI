@@ -20,37 +20,46 @@ function cleanText(value: string) {
 export async function searchWeb(query: string): Promise<WebSource[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!normalized) return [];
-  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(normalized + " when:7d")}&hl=ko&gl=KR&ceid=KR:ko`;
-  const response = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "application/rss+xml, application/xml, text/xml" },
-    cache: "no-store",
-    signal: AbortSignal.timeout(4_000)
-  });
-  if (!response.ok) throw new Error(`web_search_http_${response.status}`);
-  const xml = (await response.text()).slice(0, 1_500_000);
-  const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
-  const results: WebSource[] = [];
-  for (const block of blocks) {
-    const title = cleanText(tagValue(block, "title"));
-    const articleUrl = cleanText(tagValue(block, "link"));
-    const sourceMatch = /<source\s+url="([^"]+)"[^>]*>([\s\S]*?)<\/source>/i.exec(block);
-    const sourceUrl = sourceMatch?.[1] ? decodeXml(sourceMatch[1]) : articleUrl;
-    const publisher = sourceMatch?.[2] ? cleanText(sourceMatch[2]) : "";
-    const publishedAt = cleanText(tagValue(block, "pubDate"));
-    if (!title || !/^https:\/\//i.test(articleUrl) || results.some(item => item.url === articleUrl)) continue;
-    let domain = "";
-    try { domain = new URL(sourceUrl).hostname.replace(/^www\./, ""); } catch { /* keep publisher name if available */ }
-    results.push({
-      id: results.length + 1,
-      title: title.slice(0, 240),
-      url: articleUrl,
-      snippet: publisher ? `보도 매체: ${publisher}` : "Google 뉴스 검색 결과",
-      domain: domain || publisher,
-      publishedAt
-    });
-    if (results.length >= 5) break;
+  const endpoints = [
+    "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(normalized),
+    "https://news.google.com/rss/search?q=" + encodeURIComponent(normalized + " when:30d") + "&hl=ko&gl=KR&ceid=KR:ko"
+  ];
+  for (const url of endpoints) {
+    try {
+      const response = await fetch(url, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "application/rss+xml, application/xml, text/xml" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) continue;
+      const xml = (await response.text()).slice(0, 1500000);
+      const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
+      const results: WebSource[] = [];
+      for (const block of blocks) {
+        const title = cleanText(tagValue(block, "title"));
+        const articleUrl = cleanText(tagValue(block, "link"));
+        const description = cleanText(tagValue(block, "description"));
+        const sourceMatch = /<source\s+url="([^"]+)"[^>]*>([\s\S]*?)<\/source>/i.exec(block);
+        const sourceUrl = sourceMatch?.[1] ? decodeXml(sourceMatch[1]) : articleUrl;
+        const publisher = sourceMatch?.[2] ? cleanText(sourceMatch[2]) : "";
+        const publishedAt = cleanText(tagValue(block, "pubDate"));
+        if (!title || !/^https:\/\//i.test(articleUrl) || results.some(item => item.url === articleUrl)) continue;
+        let domain = "";
+        try { domain = new URL(sourceUrl).hostname.replace(/^www\./, ""); } catch { /* publisher fallback */ }
+        results.push({
+          id: results.length + 1,
+          title: title.slice(0, 240),
+          url: articleUrl,
+          snippet: (description || (publisher ? "보도 매체: " + publisher : "검색 결과")).slice(0, 700),
+          domain: domain || publisher || "검색 결과",
+          publishedAt
+        });
+        if (results.length >= 6) break;
+      }
+      if (results.length) return results;
+    } catch { /* try next provider */ }
   }
-  return results;
+  return [];
 }
 
 export function isRestrictedSearchQuery(query: string) {
@@ -58,5 +67,5 @@ export function isRestrictedSearchQuery(query: string) {
 }
 
 export function shouldSearchWeb(query: string) {
-  return /latest|recent|today|current|live|news|sources?|price|exchange rate|weather|schedule|release|update|version|status|ranking|최신|최근|오늘|어제|이번\s*주|이번\s*달|현재|지금|실시간|속보|뉴스|검색|출처|가격|환율|날씨|일정|업데이트|출시|버전|현황|순위|202[5-9]|20[3-9]\d/i.test(query);
+  return /latest|recent|today|current|live|news|sources?|price|exchange rate|weather|schedule|release|update|version|status|ranking|최신|최근|오늘|어제|이번\s*주|이번\s*달|현재|지금|실시간|속보|뉴스|검색|출처|가격|환율|날씨|일정|업데이트|출시|버전|현황|순위|멤버|구성원|소속|공식\\s*명칭|누구야|누구인가|설립자|대표자|202[5-9]|20[3-9]\d/i.test(query);
 }

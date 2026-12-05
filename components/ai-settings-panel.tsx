@@ -77,7 +77,7 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
   ]},
   { id: "privacy", title: "기록과 개인정보", description: "대화 기록과 이 기기에 저장하는 설정이에요.", icon: Shield, items: [
     {id:"saveHistory",label:"대화 기록 저장",description:"로그인한 경우 대화를 계정에 저장해요.",defaultValue:true},
-    {id:"shareTraining",label:"학습 데이터 공유",description:"현재 Aura는 이 항목으로 학습 데이터 공유를 제어하지 않아요.",defaultValue:false},
+    {id:"privacyProtection",label:"민감한 정보 재노출 줄이기",description:"대화에 포함된 비밀번호나 인증 정보 등을 답변에서 다시 노출하지 않도록 해요.",defaultValue:true},
     {id:"clearDraft",label:"전송 후 입력창 비우기",description:"메시지를 보낸 뒤 입력창을 비워요.",defaultValue:true},
     {id:"maskSecrets",label:"비밀 정보 보호",description:"비밀번호와 토큰 등은 답변에 드러내지 않도록 해요.",defaultValue:true},
     {id:"privacyReminder",label:"개인정보 안내",description:"민감한 정보를 입력하지 않도록 안내해요.",defaultValue:false},
@@ -135,8 +135,16 @@ export default function AiSettingsPanel() {
     setReady(true);
   }, []);
   const update = (id: string, value: string | boolean) => setValues(current => {
+    if (id === "clearLocalData" && value === true) {
+      try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(INSTRUCTIONS_KEY); } catch { /* storage may be disabled */ }
+      setInstructions("");
+      return defaults;
+    }
     const next = { ...current, [id]: value };
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* storage may be disabled */ }
+    try {
+      if (next.localPreferences === false) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch { /* storage may be disabled */ }
     return next;
   });
   const filtered = useMemo(() => {
@@ -147,7 +155,10 @@ export default function AiSettingsPanel() {
   const count = groups.reduce((sum, group) => sum + group.items.length, 0);
   const saveInstructions = (value: string) => {
     setInstructions(value);
-    try { localStorage.setItem(INSTRUCTIONS_KEY, value.slice(0, 1000)); } catch { /* storage may be disabled */ }
+    try {
+      if (values.localPreferences === false) localStorage.removeItem(INSTRUCTIONS_KEY);
+      else localStorage.setItem(INSTRUCTIONS_KEY, value.slice(0, 1000));
+    } catch { /* storage may be disabled */ }
   };
   return <section className="settings-section ai-settings-section" id="ai-preferences">
     <div className="settings-section-heading"><div className="settings-section-icon"><SlidersHorizontal size={18}/></div><div><h2>AI 설정</h2><p>{count}개 설정을 원하는 항목별로 나눠 관리할 수 있어요.</p></div></div>

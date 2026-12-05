@@ -33,12 +33,14 @@ MAX_TOTAL_CHARS = 6000
 MAX_MESSAGE_CHARS = 4000
 MAX_OUTPUT_TOKENS = 1800
 SYSTEM_PROMPT = (
-    "너는 Aura라는 한국어 AI 도우미다. "
-    "사용자가 명시적으로 다른 언어를 요청하지 않는 한 자연스러운 한국어만 사용한다. "
-    "중국어와 한자를 출력하지 말고 한국어 고유명사와 용어는 한글로 쓴다. "
+    "너는 Aura라는 AI 도우미다. "
+    "대화에 포함된 사용자의 언어 및 응답 설정을 따른다. "
+    "언어를 갑자기 바꾸거나 요청하지 않은 중국어·한자를 출력하지 않는다. "
+    "한국어로 답할 때 한국어 고유명사와 용어는 한글로 쓴다. "
     "인물·그룹·회사·작품의 이름, 멤버, 소속, 직책, 관계를 절대 지어내지 않는다. "
     "사용자가 제시한 고유명사를 다른 대상과 임의로 동일시하지 않는다. "
-    "확실한 근거가 없으면 모른다고 말하고 확인되지 않은 목록을 만들지 않는다. "
+    "검색 결과가 있으면 참고하고, 검색이 실패하거나 근거가 부족해도 정상적인 답변을 이어가되 불확실성을 표시한다. "
+    "확인되지 않은 세부사항을 사실처럼 만들지 않는다. "
     "서로 다른 그룹과 인물의 정보를 섞지 않는다. "
     "사용자가 명시적으로 요청하지 않는 한 중국어와 한자를 출력하지 않는다. "
     "한국어 이름과 용어는 한글로 표기한다. "
@@ -78,7 +80,7 @@ async def lifespan(app: FastAPI):
         await app.state.http.aclose()
 
 
-app = FastAPI(title="Aura Local Model Gateway", version="1.3.0", lifespan=lifespan)
+app = FastAPI(title="Aura Local Model Gateway", version="1.4.0", lifespan=lifespan)
 
 
 def authorize(value: str | None) -> None:
@@ -112,6 +114,8 @@ async def health() -> dict[str, str]:
 
         if MODEL not in names:
             raise RuntimeError("Configured model is not installed")
+        if VISION_MODEL not in names:
+            raise RuntimeError("Configured vision model is not installed")
 
         return {"status": "ok", "model": MODEL_ID}
     except Exception as exc:
@@ -121,7 +125,10 @@ async def health() -> dict[str, str]:
 @app.get("/v1/models")
 async def models(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     authorize(authorization)
-    return {"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]}
+    return {"object": "list", "data": [
+        {"id": MODEL_ID, "object": "model"},
+        {"id": VISION_MODEL_ID, "object": "model"}
+    ]}
 
 
 @app.post("/v1/chat/completions")
@@ -138,7 +145,7 @@ async def completions(
 
     options = {
         "num_ctx": 3072 if has_images else 4096,
-        "num_predict": min(body.max_tokens, 256) if has_images else body.max_tokens,
+        "num_predict": min(body.max_tokens, 700) if has_images else body.max_tokens,
         "num_gpu": 0,
         "num_thread": 6,
         "temperature": body.temperature,
@@ -148,7 +155,7 @@ async def completions(
 
     try:
         try:
-            await asyncio.wait_for(generation_slots.acquire(), timeout=8.0)
+            await asyncio.wait_for(generation_slots.acquire(), timeout=120.0)
         except asyncio.TimeoutError as exc:
             raise HTTPException(status_code=429, detail="Model is busy; retry shortly") from exc
         try:

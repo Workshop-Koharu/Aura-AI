@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   const content = typeof body.content === "string" ? body.content.slice(0, 24000) : "";
   const conversationIdValue = typeof body.conversationId === "string" ? body.conversationId : "";
   const sources = Array.isArray(body.sources) ? body.sources.slice(0, 5) : [];
+  if (body.saveHistory === false) return json({ conversationId: null, persistenceWarning: false });
   if (!userMessage || !content) return json({ conversationId: null, persistenceWarning: false });
   try {
     const supabase = await createClient();
