@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { createWorker } from "tesseract.js";
 import {
   ArrowUp, LogIn, LogOut, MessageSquare, Plus, Trash2, PanelLeftClose,
   PanelLeftOpen, LoaderCircle, UserRound, X, FileText,
@@ -15,6 +14,8 @@ import {
 } from "lucide-react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
+
+declare global { interface Window { Tesseract?: { createWorker: (langs: string) => Promise<{ recognize: (file: File) => Promise<{ data: { text: string } }>; terminate: () => Promise<void> }> } } }
 
 type Props = { user: { id: string; email: string | null; nickname: string; avatarUrl: string | null } | null };
 type Attachment = { id: string; file: File; name: string; kind: "image" | "text" | "file"; preview?: string; extracted?: string; status: "ready" | "processing" | "error" };
@@ -94,7 +95,16 @@ export default function ChatApp({ user }: Props) {
         let extracted = "";
         if (isText) extracted = (await file.text()).slice(0, 24000);
         else if (isImage) {
-          const worker = await createWorker("kor+eng");
+          if (!window.Tesseract) {
+            await new Promise<void>((resolve, reject) => {
+              const script = document.createElement("script");
+              script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js";
+              script.onload = () => resolve(); script.onerror = () => reject(new Error("OCR engine could not be loaded."));
+              document.head.appendChild(script);
+            });
+          }
+          if (!window.Tesseract) throw new Error("OCR engine is unavailable.");
+          const worker = await window.Tesseract.createWorker("kor+eng");
           try { const result = await worker.recognize(file); extracted = result.data.text.trim(); }
           finally { await worker.terminate(); }
           const dims = await new Promise<string>(resolve => { const img = new window.Image(); img.onload = () => resolve(`이미지 크기: ${img.naturalWidth}×${img.naturalHeight}`); img.onerror = () => resolve("이미지 파일"); img.src = URL.createObjectURL(file); });
