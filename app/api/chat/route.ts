@@ -250,7 +250,7 @@ export async function POST(request: Request) {
         top_p: 0.85,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(12_000)
+      signal: AbortSignal.timeout(25_000)
     });
     if (!upstream.ok) {
       const message = upstream.status === 429
