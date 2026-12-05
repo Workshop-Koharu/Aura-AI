@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -37,6 +38,7 @@ SYSTEM_PROMPT = (
     "모르는 내용은 추측하지 말고 모른다고 말한다."
 )
 generation_slots = asyncio.Semaphore(1)
+jobs: dict[str, dict[str, Any]] = {}
 
 
 class Message(BaseModel):
@@ -126,8 +128,8 @@ async def completions(
     messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
 
     options = {
-        "num_ctx": 4096,
-        "num_predict": body.max_tokens,
+        "num_ctx": 3072 if has_images else 4096,
+        "num_predict": min(body.max_tokens, 160) if has_images else body.max_tokens,
         "num_gpu": 0,
         "num_thread": 6,
         "temperature": body.temperature,
@@ -145,6 +147,7 @@ async def completions(
                 f"{OLLAMA_URL}/api/chat",
                 json={
                     "model": selected_model,
+                    "keep_alive": "10m" if has_images else "5m",
                     "messages": messages,
                     "stream": False,
                     **({"think": False} if has_images else {}),
@@ -179,3 +182,46 @@ async def completions(
         raise HTTPException(status_code=502, detail=f"Local model returned HTTP {exc.response.status_code}") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="Local model connection failed") from exc
+
+
+async def _run_background_job(job_id: str, body: ChatRequest) -> None:
+    jobs[job_id] = {"status": "running", "updated": time.time()}
+    try:
+        result = await completions(body, "Bearer " + GATEWAY_SECRET)
+        content = result["choices"][0]["message"]["content"]
+        jobs[job_id] = {"status": "completed", "content": content, "updated": time.time()}
+    except HTTPException:
+        jobs[job_id] = {"status": "error", "error": "AI 서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.", "updated": time.time()}
+    except Exception:
+        jobs[job_id] = {"status": "error", "error": "AI 답변을 생성하지 못했습니다. 다시 시도해 주세요.", "updated": time.time()}
+
+
+@app.post("/v1/chat/jobs")
+async def create_chat_job(
+    body: ChatRequest,
+    authorization: str | None = Header(default=None)
+) -> dict[str, str]:
+    authorize(authorization)
+    validate_history(body.messages)
+    now = time.time()
+    for old_id, old_job in list(jobs.items()):
+        if now - float(old_job.get("updated", now)) > 1800:
+            jobs.pop(old_id, None)
+    job_id = uuid.uuid4().hex
+    jobs[job_id] = {"status": "queued", "updated": now}
+    asyncio.create_task(_run_background_job(job_id, body))
+    return {"jobId": job_id, "status": "queued"}
+
+
+@app.get("/v1/chat/jobs/{job_id}")
+async def get_chat_job(
+    job_id: str,
+    authorization: str | None = Header(default=None)
+) -> dict[str, Any]:
+    authorize(authorization)
+    if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id.lower()):
+        raise HTTPException(status_code=400, detail="Invalid job id")
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or expired")
+    return {key: value for key, value in job.items() if key != "updated"}

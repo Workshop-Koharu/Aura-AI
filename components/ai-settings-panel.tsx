@@ -99,6 +99,20 @@ export default function AiSettingsPanel() {
   const [instructions, setInstructions] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    const syncCategory = () => {
+      const category = window.location.hash.replace("#ai-settings-", "");
+      if (groups.some(group => group.id === category)) setSelected(category);
+    };
+    syncCategory();
+    window.addEventListener("hashchange", syncCategory);
+    return () => window.removeEventListener("hashchange", syncCategory);
+  }, []);
+  useEffect(() => {
+    if (window.location.hash === "#ai-settings-" + selected) {
+      window.requestAnimationFrame(() => document.getElementById("ai-settings-" + selected)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }, [selected]);
+  useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       const savedInstructions = localStorage.getItem(INSTRUCTIONS_KEY);
@@ -144,8 +158,7 @@ export default function AiSettingsPanel() {
     </section>
     <div className="ai-settings-toolbar"><div className="ai-settings-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="설정 이름 검색"/></div><button type="button" className="secondary-settings-button" onClick={()=>{setValues(defaults);saveInstructions("");try{localStorage.setItem(STORAGE_KEY,JSON.stringify(defaults));}catch{}}}><RotateCcw size={14}/> 처음 설정으로</button></div>
     <div className="ai-settings-summary"><SlidersHorizontal size={15}/><span>{count}개 항목</span><span>{ready ? "자동 저장 중" : "설정 불러오는 중"}</span></div>
-    {!query.trim() && <nav className="ai-category-grid" aria-label="설정 카테고리">{groups.map(group=>{const Icon=group.icon;return <button type="button" key={group.id} className={selected===group.id?"active":""} onClick={()=>setSelected(group.id)}><Icon size={17}/><span>{group.title}</span><small>{group.items.length}</small></button>;})}</nav>}
-    {filtered.map(group=><div className="ai-settings-group" key={group.id}><div className="ai-settings-group-head static"><span><strong>{group.title}</strong><small>{group.description}</small></span></div><div className="ai-settings-list">{group.items.map(item=><div className="ai-setting-row" key={item.id}><span className="ai-setting-copy"><strong>{item.label}</strong><small>{item.description}</small></span>{item.kind==="select"?<select value={String(values[item.id]??item.defaultValue)} onChange={event=>update(item.id,event.target.value)}>{item.options?.map(option=><option key={option}>{option}</option>)}</select>:<button type="button" role="switch" aria-checked={Boolean(values[item.id])} className={"ai-switch "+(values[item.id]?"on":"")} onClick={()=>update(item.id,!values[item.id])}><span/></button>}</div>)}</div></div>)}
+    {filtered.map(group=><div className="ai-settings-group" id={"ai-settings-" + group.id} key={group.id}><div className="ai-settings-group-head static"><span><strong>{group.title}</strong><small>{group.description}</small></span></div><div className="ai-settings-list">{group.items.map(item=><div className="ai-setting-row" key={item.id}><span className="ai-setting-copy"><strong>{item.label}</strong><small>{item.description}</small></span>{item.kind==="select"?<select value={String(values[item.id]??item.defaultValue)} onChange={event=>update(item.id,event.target.value)}>{item.options?.map(option=><option key={option}>{option}</option>)}</select>:<button type="button" role="switch" aria-checked={Boolean(values[item.id])} className={"ai-switch "+(values[item.id]?"on":"")} onClick={()=>update(item.id,!values[item.id])}><span/></button>}</div>)}</div></div>)}
     {query.trim() && filtered.length===0 && <p className="ai-settings-empty">검색한 설정이 없어요.</p>}
   </section>;
 }

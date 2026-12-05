@@ -17,7 +17,7 @@ import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
 
 async function prepareImage(file: File): Promise<{ data: string; mimeType: string }> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -25,8 +25,8 @@ async function prepareImage(file: File): Promise<{ data: string; mimeType: strin
   if (!context) throw new Error("이미지를 준비하지 못했어요.");
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("이미지 변환 실패")), "image/jpeg", 0.78));
-  if (blob.size > 1_200_000) throw new Error("이미지 용량을 줄인 뒤 다시 첨부해 주세요.");
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("이미지 변환 실패")), "image/jpeg", 0.66));
+  if (blob.size > 650_000) throw new Error("이미지 용량을 줄인 뒤 다시 첨부해 주세요.");
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -155,7 +155,7 @@ export default function ChatApp({ user }: Props) {
     let imageInputs: Array<{ data: string; mimeType: string }> = [];
     try {
       imageInputs = await Promise.all(attachments.filter(item => item.kind === "image").map(item => prepareImage(item.file)));
-      if (imageInputs.reduce((sum, image) => sum + image.data.length, 0) > 3_500_000) throw new Error("이미지 전체 용량이 커요. 이미지 수를 줄이거나 크기를 낮춰 주세요.");
+      if (imageInputs.reduce((sum, image) => sum + image.data.length, 0) > 1_900_000) throw new Error("이미지 전체 용량이 커요. 이미지 수를 줄여 주세요.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "이미지를 준비하지 못했어요.");
       return;
@@ -171,8 +171,7 @@ export default function ChatApp({ user }: Props) {
       contextBudget -= text.length;
     }
     compactMessages.reverse();
-    setMessages(nextMessages); setInput(""); setAttachments([]); setLoading(true); setLoadingMessage(imageInputs.length ? "이미지를 살펴보고 있어요…" : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
-    const progressTimer = window.setTimeout(() => setLoadingMessage("조금 더 확인하고 있어요. 답변이 준비되는 동안 잠시만 기다려 주세요."), 12000);
+    setMessages(nextMessages); setInput(""); setAttachments([]); setLoading(true); setLoadingMessage(imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
     try {
       const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -180,13 +179,41 @@ export default function ChatApp({ user }: Props) {
         cache: "no-store"
       });
       const responseBody = await response.text();
-      let data: { content?: string; reasoningSummary?: string; conversationId?: string; persistenceWarning?: boolean; sources?: NonNullable<ChatMessage["sources"]>; webSearchAttempted?: boolean; error?: string } = {};
+      let data: { jobId?: string; content?: string; reasoningSummary?: string; conversationId?: string | null; persistenceWarning?: boolean; sources?: NonNullable<ChatMessage["sources"]>; webSearchAttempted?: boolean; error?: string } = {};
       try { data = JSON.parse(responseBody) as typeof data; }
       catch {
         if (response.status === 504 || response.status === 524) throw new Error("AI 답변 시간이 초과됐어요. 질문을 조금 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요. 입력 내용과 첨부 파일은 유지했어요.");
         throw new Error("서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.");
       }
-      if (!response.ok || !data.content) throw new Error(data.error || (response.status === 504 ? "AI 답변 시간이 초과됐어요. 잠시 후 다시 시도해 주세요." : "답변을 가져오지 못했어요."));
+      if (!response.ok || (!data.jobId && !data.content)) throw new Error(data.error || "AI 작업을 시작하지 못했어요.");
+      if (data.jobId) {
+        while (true) {
+          await new Promise(resolve => window.setTimeout(resolve, 1400));
+          const statusResponse = await fetch("/api/chat/status?jobId=" + encodeURIComponent(data.jobId!), { cache: "no-store" });
+          const statusData = await statusResponse.json() as { status?: string; content?: string; reasoningSummary?: string; error?: string };
+          if (!statusResponse.ok) throw new Error(statusData.error || "AI 작업 상태를 확인하지 못했어요.");
+          if (statusData.status === "error") throw new Error(statusData.error || "AI 답변을 생성하지 못했어요.");
+          if (statusData.status === "completed" && statusData.content) {
+            data.content = statusData.content;
+            data.reasoningSummary = statusData.reasoningSummary;
+            break;
+          }
+        }
+      }
+      if (!data.content) throw new Error("AI 서버가 빈 답변을 반환했습니다.");
+      const finalizeResponse = await fetch("/api/chat/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, userMessage: content, content: data.content, sources: data.sources ?? [] }),
+        cache: "no-store"
+      });
+      if (finalizeResponse.ok) {
+        const finalized = await finalizeResponse.json() as { conversationId?: string | null; persistenceWarning?: boolean };
+        data.conversationId = finalized.conversationId ?? conversationId;
+        data.persistenceWarning = finalized.persistenceWarning;
+      } else {
+        data.persistenceWarning = Boolean(user);
+      }
       if (data.conversationId) {
         setConversationId(data.conversationId); router.replace(`/?id=${encodeURIComponent(data.conversationId)}`);
         if (!conversationId) void fetch(`/api/conversations/${encodeURIComponent(data.conversationId)}/title`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firstUserMessage: prompt || "첨부 파일 분석", assistantMessage: data.content }), cache: "no-store" }).then(() => refreshHistory()).catch(() => setNotice("대화 제목을 자동 생성하지 못했어요."));
@@ -205,7 +232,7 @@ export default function ChatApp({ user }: Props) {
       setAttachments(attachments);
       setNotice(error instanceof Error ? error.message : "연결에 실패했어요. 잠시 후 다시 시도해 주세요.");
     }
-    finally { window.clearTimeout(progressTimer); setLoading(false); setLoadingMessage(""); inputRef.current?.focus(); }
+    finally { setLoading(false); setLoadingMessage(""); inputRef.current?.focus(); }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

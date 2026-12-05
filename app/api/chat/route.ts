@@ -7,40 +7,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type ModelPayload = {
-  choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
-  response?: unknown;
-  output?: unknown;
-  message?: unknown;
-};
-
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
-const MAX_RESPONSE_BYTES = 256 * 1024;
 const MODEL_INPUT_BUDGET = 5_200;
 
 function endpointUrl(value: string) {
   const base = value.trim().replace(/\/+$/, "");
   if (base.endsWith("/v1/chat/completions") || base.endsWith("/chat/completions")) return base;
   return `${base.replace(/\/(health|v1\/models)$/, "")}/v1/chat/completions`;
-}
-
-function responseText(payload: ModelPayload): string | null {
-  const first = payload.choices?.[0];
-  const raw = first?.message?.content ?? first?.text ?? payload.response ?? payload.output ?? payload.message;
-
-  if (typeof raw === "string") return raw.trim() || null;
-
-  if (Array.isArray(raw)) {
-    const text = raw.map((part) => {
-      if (typeof part === "string") return part;
-      if (part && typeof part === "object" && "text" in part && typeof part.text === "string") return part.text;
-      return "";
-    }).join("");
-
-    return text.trim() || null;
-  }
-
-  return null;
 }
 
 async function readBoundedRequest(request: Request): Promise<unknown> {
@@ -78,42 +51,6 @@ async function readBoundedRequest(request: Request): Promise<unknown> {
   }
 
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-}
-
-async function readBoundedResponse(response: Response): Promise<string> {
-  const contentLength = Number(response.headers.get("content-length") ?? 0);
-  if (contentLength > MAX_RESPONSE_BYTES) throw new Error("MODEL_RESPONSE_TOO_LARGE");
-  if (!response.body) return "";
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-
-      if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new Error("MODEL_RESPONSE_TOO_LARGE");
-      }
-
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return new TextDecoder("utf-8").decode(bytes);
 }
 
 const json = (data: unknown, status = 200) =>
@@ -165,8 +102,6 @@ export async function POST(request: Request) {
     user = null;
   }
 
-  let conversationId: string | null = null;
-
   if (user && supabase && typeof record.conversationId === "string" && record.conversationId) {
     if (!/^[0-9a-f-]{36}$/i.test(record.conversationId)) {
       return json({ error: "대화 ID가 올바르지 않습니다." }, 400);
@@ -179,7 +114,6 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (error || !data) return json({ error: "대화를 찾을 수 없습니다." }, 404);
-    conversationId = data.id;
   }
 
   const endpointMessages: Array<{ role: "user" | "assistant"; content: string }> = [];
@@ -256,134 +190,36 @@ export async function POST(request: Request) {
     lastUserMessage.content = `${lastUserMessage.content.slice(0, Math.max(0, 4_000 - instructionSuffix.length))}${instructionSuffix}`;
   }
 
-  let content: string;
-  let reasoningSummary = "";
-
   try {
-    const upstream = await fetch(endpointUrl(endpoint), {
+    const completionEndpoint = endpointUrl(endpoint);
+    const jobsEndpoint = completionEndpoint.slice(0, -"/v1/chat/completions".length) + "/v1/chat/jobs";
+    const upstream = await fetch(jobsEndpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${secret}`
-      },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
       body: JSON.stringify({
         model: imagePayloads.length ? "aura-vision-qwen3.5-2b" : "aura-korean-1.7b",
         messages: endpointMessages,
-        max_tokens: imagePayloads.length ? 256 : 512,
+        max_tokens: imagePayloads.length ? 160 : 512,
         temperature: 0.7,
         top_p: 0.85,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(55_000)
+      signal: AbortSignal.timeout(12_000)
     });
-
     if (!upstream.ok) {
-      console.error("[chat] model request failed", upstream.status);
-      const message = upstream.status === 401 || upstream.status === 403
-        ? "AI 서버 인증 설정을 확인해야 합니다."
-        : upstream.status === 429
-          ? "AI 서버가 다른 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요."
-          : upstream.status === 504
-            ? "AI 답변 시간이 초과됐어요. 질문을 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요."
-            : "AI 서버에서 오류가 발생했습니다.";
-
-      return json({ error: message }, upstream.status === 504 ? 504 : 502);
+      const message = upstream.status === 429
+        ? "AI 서버가 다른 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요."
+        : "AI 서버에 작업을 전달하지 못했어요. 연결 상태를 확인해 주세요.";
+      return json({ error: message }, upstream.status === 429 ? 429 : 502);
     }
-
-    const raw = await readBoundedResponse(upstream);
-    let payload: ModelPayload;
-
-    try {
-      payload = JSON.parse(raw) as ModelPayload;
-    } catch {
-      return json({ error: "AI 서버가 올바르지 않은 응답을 반환했습니다." }, 502);
+    const payload = await upstream.json() as { jobId?: string };
+    if (!payload.jobId || !/^[0-9a-f]{32}$/i.test(payload.jobId)) {
+      return json({ error: "AI 서버에서 작업 번호를 받지 못했습니다." }, 502);
     }
-
-    const generated = responseText(payload);
-    if (!generated) return json({ error: "AI 서버가 빈 답변을 반환했습니다." }, 502);
-    if (generated.length > 24_000) return json({ error: "AI 답변이 허용된 크기를 초과했습니다." }, 502);
-
-    content = generated;
-    const reasoningMatch = content.match(/^\s*###\s*추론 요약\s*\n([\s\S]*?)(?=\n###\s*답변\s*\n|$)/i);
-    if (reasoningMatch) { reasoningSummary = reasoningMatch[1].trim().slice(0, 6000); content = content.replace(reasoningMatch[0], "").replace(/^\s*###\s*답변\s*\n/i, "").trim(); }
-    if (sources.length) {
-      const citationPattern = /\[출처\s*(\d+)\]/g;
-      const foundCitations = [...content.matchAll(citationPattern)];
-      if (!foundCitations.length) content += "\n\n참고한 최신 자료: [출처 1]";
-      else content = content.replace(citationPattern, (_match, rawId: string) => {
-        const id = Number(rawId);
-        return `[출처 ${Number.isInteger(id) && id >= 1 && id <= sources.length ? id : 1}]`;
-      });
-    }
+    return json({ jobId: payload.jobId, sources, webSearchAttempted: shouldRunSearch }, 202);
   } catch (error) {
     const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    const oversized = error instanceof Error && error.message === "MODEL_RESPONSE_TOO_LARGE";
-
-    console.error("[chat] model connection failed", timeout ? "timeout" : oversized ? "response_too_large" : "connection_error");
-
-    return json({
-      error: timeout
-        ? "AI 답변 시간이 초과되었습니다."
-        : oversized
-          ? "AI 서버 응답이 너무 큽니다."
-          : "AI 서버에 연결할 수 없습니다."
-    }, 502);
+    console.error("[chat] model job submission failed", timeout ? "timeout" : "connection_error");
+    return json({ error: timeout ? "AI 서버에 작업을 전달하는 시간이 초과됐어요." : "AI 서버에 연결할 수 없습니다." }, 502);
   }
-
-  let persistenceWarning = false;
-
-  if (user && supabase) {
-    let createdConversation = false;
-
-    try {
-      if (!conversationId) {
-        const { data, error } = await supabase.from("conversations")
-          .insert({ user_id: user.id, title: "새 대화", model: "aura-korean-1.7b" })
-          .select("id")
-          .single();
-
-        if (error || !data) throw error ?? new Error("conversation_create_failed");
-        conversationId = data.id;
-        createdConversation = true;
-      }
-
-      const lastUserMessage = messages[messages.length - 1];
-
-      const { error: insertError } = await supabase.from("messages").insert([
-        {
-          conversation_id: conversationId,
-          user_id: user.id,
-          role: "user",
-          content: lastUserMessage.content
-        },
-        {
-          conversation_id: conversationId,
-          user_id: user.id,
-          role: "assistant",
-          content: sources.length ? `${content}\n\n<!--AURA_SOURCES:${Buffer.from(JSON.stringify(sources), "utf8").toString("base64")}-->` : content
-        }
-      ]);
-
-      if (insertError) throw insertError;
-
-      const { error: updateError } = await supabase.from("conversations")
-        .update({ updated_at: new Date().toISOString() })
-        .eq("id", conversationId)
-        .eq("user_id", user.id);
-
-      if (updateError) throw updateError;
-    } catch (error) {
-      persistenceWarning = true;
-      console.error("[chat] conversation persistence failed", error instanceof Error ? error.name : "unknown");
-
-      if (createdConversation && conversationId) {
-        await supabase.from("conversations").delete()
-          .eq("id", conversationId)
-          .eq("user_id", user.id);
-        conversationId = null;
-      }
-    }
-  }
-
-  return json({ content, reasoningSummary, conversationId, persistenceWarning, sources, webSearchAttempted: shouldRunSearch });
 }

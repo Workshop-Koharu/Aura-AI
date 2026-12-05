@@ -202,12 +202,16 @@ body{background:#101113}
 .signed-in-label{display:none}
 /* Settings inspired by focused account consoles */
 .settings-shell{min-height:100dvh;display:grid;grid-template-columns:250px minmax(0,1fr);background:#111315;color:#eceef0}
-.settings-rail{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;padding:28px 18px 20px;background:#17191c;border-right:1px solid var(--line)}
+.settings-rail{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;overflow-y:auto;padding:28px 18px 20px;background:#17191c;border-right:1px solid var(--line)}
 .settings-brand{display:flex;align-items:center;gap:10px;padding:0 8px 38px;font-size:19px;font-weight:700;letter-spacing:-.5px}
 .settings-brand img{object-fit:contain}
 .settings-rail-label{padding:0 10px;color:#777d84;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
 .settings-nav{display:block;margin:3px 0;padding:11px 12px;border-radius:9px;color:#aeb3b9;font-size:13px}
 .settings-nav:hover,.settings-nav.active{background:#25282c;color:#f3f4f5}
+.settings-ai-subnav{display:flex;flex-direction:column;gap:2px;margin:1px 0 9px 12px;padding-left:11px;border-left:1px solid #34383d}
+.settings-ai-subnav a{padding:7px 9px;border-radius:7px;color:#9299a0;font-size:11px;line-height:1.3}
+.settings-ai-subnav a:hover{background:#202327;color:#f3f4f5}
+.ai-settings-group{scroll-margin-top:24px}
 .settings-rail-bottom{display:flex;flex-direction:column;gap:12px;margin-top:auto;padding:18px 9px 4px;border-top:1px solid var(--line);color:#858a91;font-size:11px}
 .settings-rail-bottom a:hover{color:#fff}
 .settings-rail-bottom span{margin-top:8px;color:#6e737a;font-size:10px}
