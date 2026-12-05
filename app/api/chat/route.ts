@@ -217,7 +217,6 @@ export async function POST(request: Request) {
         max_tokens: 512,
         temperature: 0.7,
         top_p: 0.85,
-        presence_penalty: 0.15
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(55_000)
