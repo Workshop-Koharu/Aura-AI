@@ -15,7 +15,23 @@ import {
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
 
-declare global { interface Window { Tesseract?: { createWorker: (langs: string) => Promise<{ recognize: (file: File) => Promise<{ data: { text: string } }>; terminate: () => Promise<void> }> } } }
+async function prepareImage(file: File): Promise<{ data: string; mimeType: string }> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("이미지를 준비하지 못했어요.");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("이미지 변환 실패")), "image/jpeg", 0.78));
+  if (blob.size > 1_200_000) throw new Error("이미지 용량을 줄인 뒤 다시 첨부해 주세요.");
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { data: btoa(binary), mimeType: "image/jpeg" };
+}
 
 type Props = { user: { id: string; email: string | null; nickname: string; avatarUrl: string | null } | null };
 type Attachment = { id: string; file: File; name: string; kind: "image" | "text" | "file"; preview?: string; extracted?: string; status: "ready" | "processing" | "error" };
@@ -44,6 +60,7 @@ export default function ChatApp({ user }: Props) {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notice, setNotice] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -114,21 +131,7 @@ export default function ChatApp({ user }: Props) {
       try {
         let extracted = "";
         if (isText) extracted = (await file.text()).slice(0, 24000);
-        else if (isImage) {
-          if (!window.Tesseract) {
-            await new Promise<void>((resolve, reject) => {
-              const script = document.createElement("script");
-              script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js";
-              script.onload = () => resolve(); script.onerror = () => reject(new Error("OCR engine could not be loaded."));
-              document.head.appendChild(script);
-            });
-          }
-          if (!window.Tesseract) throw new Error("OCR engine is unavailable.");
-          const worker = await window.Tesseract.createWorker("kor+eng");
-          try { const result = await worker.recognize(file); extracted = result.data.text.trim(); }
-          finally { await worker.terminate(); }
-          extracted = extracted ? `OCR 텍스트:\n${extracted}` : "이미지에서 인식된 텍스트가 없습니다.";
-        }
+        else if (isImage) extracted = "이미지 첨부됨 — Aura가 이미지 자체를 분석합니다.";
         setAttachments(current => current.map(a => a.id === id ? { ...a, extracted, status: "ready" } : a));
       } catch {
         setAttachments(current => current.map(a => a.id === id ? { ...a, status: "error" } : a));
@@ -149,7 +152,16 @@ export default function ChatApp({ user }: Props) {
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
     const attachmentContext = attachments.map(a => `[첨부 파일: ${a.name}]\n${a.extracted || (a.kind === "file" ? "이 파일 형식은 텍스트 추출을 지원하지 않습니다." : "")}`).join("\n\n");
     const content = [prompt.slice(0, 2500), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
-    const nextMessages = [...messages, newMessage("user", content)];
+    let imageInputs: Array<{ data: string; mimeType: string }> = [];
+    try {
+      imageInputs = await Promise.all(attachments.filter(item => item.kind === "image").map(item => prepareImage(item.file)));
+      if (imageInputs.reduce((sum, image) => sum + image.data.length, 0) > 3_500_000) throw new Error("이미지 전체 용량이 커요. 이미지 수를 줄이거나 크기를 낮춰 주세요.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "이미지를 준비하지 못했어요.");
+      return;
+    }
+    const submittedMessage = newMessage("user", content);
+    const nextMessages = [...messages, submittedMessage];
     let contextBudget = 6000;
     const compactMessages: Array<{ role: ChatMessage["role"]; content: string }> = [];
     for (const item of nextMessages.slice(-24).reverse()) {
@@ -159,20 +171,27 @@ export default function ChatApp({ user }: Props) {
       contextBudget -= text.length;
     }
     compactMessages.reverse();
-    attachments.forEach(item => { if (item.preview) URL.revokeObjectURL(item.preview); });
-    setMessages(nextMessages); setInput(""); setAttachments([]); setLoading(true); setNotice(""); setToolsOpen(false);
+    setMessages(nextMessages); setInput(""); setAttachments([]); setLoading(true); setLoadingMessage(imageInputs.length ? "이미지를 살펴보고 있어요…" : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
+    const progressTimer = window.setTimeout(() => setLoadingMessage("조금 더 확인하고 있어요. 답변이 준비되는 동안 잠시만 기다려 주세요."), 12000);
     try {
       const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ messages: compactMessages, conversationId, reasoningMode, webSearch, customInstructions: localStorage.getItem("aura.ai.custom-instructions.v1") || "", preferences: (() => { try { return JSON.parse(localStorage.getItem("aura.ai.preferences.v1") || "{}"); } catch { return {}; } })() }),
+        body: JSON.stringify({ messages: compactMessages, images: imageInputs, conversationId, reasoningMode, webSearch, customInstructions: localStorage.getItem("aura.ai.custom-instructions.v1") || "", preferences: (() => { try { return JSON.parse(localStorage.getItem("aura.ai.preferences.v1") || "{}"); } catch { return {}; } })() }),
         cache: "no-store"
       });
-      const data = await response.json() as { content?: string; reasoningSummary?: string; conversationId?: string; persistenceWarning?: boolean; sources?: NonNullable<ChatMessage["sources"]>; webSearchAttempted?: boolean; error?: string };
-      if (!response.ok || !data.content) throw new Error(data.error || "답변을 가져오지 못했어요.");
+      const responseBody = await response.text();
+      let data: { content?: string; reasoningSummary?: string; conversationId?: string; persistenceWarning?: boolean; sources?: NonNullable<ChatMessage["sources"]>; webSearchAttempted?: boolean; error?: string } = {};
+      try { data = JSON.parse(responseBody) as typeof data; }
+      catch {
+        if (response.status === 504 || response.status === 524) throw new Error("AI 답변 시간이 초과됐어요. 질문을 조금 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요. 입력 내용과 첨부 파일은 유지했어요.");
+        throw new Error("서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.");
+      }
+      if (!response.ok || !data.content) throw new Error(data.error || (response.status === 504 ? "AI 답변 시간이 초과됐어요. 잠시 후 다시 시도해 주세요." : "답변을 가져오지 못했어요."));
       if (data.conversationId) {
         setConversationId(data.conversationId); router.replace(`/?id=${encodeURIComponent(data.conversationId)}`);
         if (!conversationId) void fetch(`/api/conversations/${encodeURIComponent(data.conversationId)}/title`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firstUserMessage: prompt || "첨부 파일 분석", assistantMessage: data.content }), cache: "no-store" }).then(() => refreshHistory()).catch(() => setNotice("대화 제목을 자동 생성하지 못했어요."));
       }
+      attachments.forEach(item => { if (item.preview) URL.revokeObjectURL(item.preview); });
       const assistantMessage = newMessage("assistant", data.content!);
       assistantMessage.sources = data.sources ?? [];
       assistantMessage.reasoningSummary = data.reasoningSummary || undefined;
@@ -180,8 +199,13 @@ export default function ChatApp({ user }: Props) {
       if (data.persistenceWarning) setNotice("답변은 생성됐지만 대화 기록을 저장하지 못했어요.");
       else if (data.webSearchAttempted && !data.sources?.length) setNotice("최신 검색 결과를 가져오지 못했어요. 이번 답변은 웹 출처 없이 작성됐어요.");
       if (user) void refreshHistory();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "연결에 실패했어요. 잠시 후 다시 시도해 주세요."); }
-    finally { setLoading(false); inputRef.current?.focus(); }
+    } catch (error) {
+      setMessages(current => current.filter(item => item.id !== submittedMessage.id));
+      setInput(prompt);
+      setAttachments(attachments);
+      setNotice(error instanceof Error ? error.message : "연결에 실패했어요. 잠시 후 다시 시도해 주세요.");
+    }
+    finally { window.clearTimeout(progressTimer); setLoading(false); setLoadingMessage(""); inputRef.current?.focus(); }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -211,11 +235,11 @@ export default function ChatApp({ user }: Props) {
         <header className="chat-topbar"><div className="topbar-left">{!sidebarOpen && <button className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="사이드바 열기"><PanelLeftOpen size={18}/></button>}<span className="model-name"><span className="status-dot"/> Aura <span className="model-version">한국어 AI</span></span></div><div className="topbar-right">{reasoningMode && <span className="reasoning-active"><Brain size={14}/> 추론 요약 켜짐</span>}{webSearch && <span className="reasoning-active"><Globe2 size={14}/> 웹 검색 켜짐</span>}{!user && <Link className="topbar-login" href="/login">로그인 <LogIn size={15}/></Link>}</div></header>
         <div className={`conversation-scroll ${dragging ? "drop-active" : ""}`} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }} onDrop={onDrop}>
           {dragging && <div className="drop-overlay"><UploadCloud size={30}/><strong>파일을 여기에 놓으세요</strong><span>이미지, 텍스트, 코드 파일</span></div>}
-          {messages.length === 0 ? <div className="welcome"><div className="welcome-mark"><Image src="/aura-mark.png" alt="" width={54} height={54} priority/></div><span className="eyebrow">A NEW KIND OF CONVERSATION</span><h1>무엇이든 물어보세요.</h1><p>Aura가 생각을 정리하고, 배우고, 만드는 일을 함께할게요.</p><div className="prompt-grid">{[["아이디어 정리","새 프로젝트 아이디어를 같이 구체화해 줘"],["코드 도움","복잡한 코드를 단계별로 설명해 줘"],["이미지·문서 분석","첨부한 이미지에서 글자를 읽고 내용을 정리해 줘"]].map(([title,prompt])=><button className="prompt-card" key={title} onClick={() => setInput(prompt)}><span>{title}</span><ArrowUp size={15}/><small>{prompt}</small></button>)}</div></div> : <div className="message-list">{messages.map(message=><article className={`message-row ${message.role}`} key={message.id}>{message.role === "assistant" && <div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div>}<div className="message-content">{message.role === "user" && <div className="message-role user-message-role">{user?.avatarUrl ? <Image src={user.avatarUrl} alt="" width={20} height={20} unoptimized className="user-message-avatar"/> : <span className="user-message-avatar user-message-initial">{(user?.nickname || "나").slice(0,1).toUpperCase()}</span>}<span>나</span></div>}<div className="message-text">{message.role === "assistant" ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ pre: ({children}) => <CodePre>{children}</CodePre>, a: ({href,children}) => href?.startsWith("#source-") ? <button type="button" className="inline-citation" onClick={() => setSourcePanel({sources:message.sources ?? [],selectedId:Number(href.slice(8))})}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>{message.content.replace(/\[출처\s*(\d+)\]/g,"$&(#source-$1)")}</ReactMarkdown> : message.content}</div>{message.role === "assistant" && Boolean(message.reasoningSummary) && <div className="message-sources-footer reasoning-footer"><button type="button" onClick={()=>setReasoningPanel(message.reasoningSummary ?? "")}><Brain size={14}/><span>추론 내용</span><strong>전체 보기</strong><ExternalLink size={13}/></button></div>}{message.role === "assistant" && Boolean(message.sources?.length) && <div className="message-sources-footer"><button type="button" onClick={()=>setSourcePanel({sources:message.sources ?? []})}><Globe2 size={14}/><span>출처 {message.sources?.length}개</span><strong>전체 출처 보기</strong><ExternalLink size={13}/></button></div>}</div></article>)}{loading && <div className="message-row assistant"><div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div><div className="thinking"><span/><span/><span/><small>질문을 살펴보고 필요한 최신 자료를 찾아 답변을 작성하고 있어요</small></div></div>}<div ref={bottomRef}/></div>}
+          {messages.length === 0 ? <div className="welcome"><div className="welcome-mark"><Image src="/aura-mark.png" alt="" width={54} height={54} priority/></div><span className="eyebrow">A NEW KIND OF CONVERSATION</span><h1>무엇이든 물어보세요.</h1><p>Aura가 생각을 정리하고, 배우고, 만드는 일을 함께할게요.</p><div className="prompt-grid">{[["아이디어 정리","새 프로젝트 아이디어를 같이 구체화해 줘"],["코드 도움","복잡한 코드를 단계별로 설명해 줘"],["이미지·문서 분석","첨부한 이미지에서 글자를 읽고 내용을 정리해 줘"]].map(([title,prompt])=><button className="prompt-card" key={title} onClick={() => setInput(prompt)}><span>{title}</span><ArrowUp size={15}/><small>{prompt}</small></button>)}</div></div> : <div className="message-list">{messages.map(message=><article className={`message-row ${message.role}`} key={message.id}>{message.role === "assistant" && <div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div>}<div className="message-content">{message.role === "user" && <div className="message-role user-message-role">{user?.avatarUrl ? <Image src={user.avatarUrl} alt="" width={20} height={20} unoptimized className="user-message-avatar"/> : <span className="user-message-avatar user-message-initial">{(user?.nickname || "나").slice(0,1).toUpperCase()}</span>}<span>나</span></div>}<div className="message-text">{message.role === "assistant" ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ pre: ({children}) => <CodePre>{children}</CodePre>, a: ({href,children}) => href?.startsWith("#source-") ? <button type="button" className="inline-citation" onClick={() => setSourcePanel({sources:message.sources ?? [],selectedId:Number(href.slice(8))})}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>{message.content.replace(/\[출처\s*(\d+)\]/g,"$&(#source-$1)")}</ReactMarkdown> : message.content}</div>{message.role === "assistant" && Boolean(message.reasoningSummary) && <div className="message-sources-footer reasoning-footer"><button type="button" onClick={()=>setReasoningPanel(message.reasoningSummary ?? "")}><Brain size={14}/><span>추론 내용</span><strong>전체 보기</strong><ExternalLink size={13}/></button></div>}{message.role === "assistant" && Boolean(message.sources?.length) && <div className="message-sources-footer"><button type="button" onClick={()=>setSourcePanel({sources:message.sources ?? []})}><Globe2 size={14}/><span>출처 {message.sources?.length}개</span><strong>전체 출처 보기</strong><ExternalLink size={13}/></button></div>}</div></article>)}{loading && <div className="message-row assistant"><div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div><div className="thinking"><span/><span/><span/><small>{loadingMessage || "질문을 살펴보고 답변을 작성하고 있어요"}</small></div></div>}<div ref={bottomRef}/></div>}
         </div>
         <div className="composer-wrap">
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14}/></button></div>}
-          {attachments.length > 0 && <div className="attachment-tray">{attachments.map(a=><div className="attachment-chip" key={a.id}>{a.preview ? <Image src={a.preview} alt="" width={34} height={34} unoptimized/> : a.kind === "text" ? <FileText size={18}/> : <FileIcon size={18}/>}<span><strong>{a.name}</strong><small>{a.status === "processing" ? "OCR·파일 분석 중…" : a.status === "error" ? "분석 실패" : a.extracted ? "분석 완료" : "첨부됨"}</small></span><button onClick={() => removeAttachment(a.id)} aria-label="첨부 제거"><X size={14}/></button></div>)}</div>}
+          {attachments.length > 0 && <div className="attachment-tray">{attachments.map(a=><div className="attachment-chip" key={a.id}>{a.preview ? <Image src={a.preview} alt="" width={34} height={34} unoptimized/> : a.kind === "text" ? <FileText size={18}/> : <FileIcon size={18}/>}<span><strong>{a.name}</strong><small>{a.status === "processing" ? "파일 준비 중…" : a.status === "error" ? "분석 실패" : a.extracted ? "분석 완료" : "첨부됨"}</small></span><button onClick={() => removeAttachment(a.id)} aria-label="첨부 제거"><X size={14}/></button></div>)}</div>}
           <form className="composer" onSubmit={event => void sendMessage(event)}>
             <textarea ref={inputRef} value={input} onChange={event => setInput(event.target.value)} onKeyDown={onKeyDown} placeholder="Aura에게 메시지 보내기" rows={1} maxLength={12000} aria-label="메시지 입력"/>
             <div className="composer-bottom">

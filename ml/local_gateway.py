@@ -25,6 +25,8 @@ if len(GATEWAY_SECRET) < 32:
 OLLAMA_URL = "http://127.0.0.1:11434"
 MODEL = "qwen2.5:3b"
 MODEL_ID = "aura-local-qwen2.5-3b"
+VISION_MODEL = "qwen3.5:2b"
+VISION_MODEL_ID = "aura-vision-qwen3.5-2b"
 MAX_MESSAGES = 24
 MAX_TOTAL_CHARS = 6000
 MAX_MESSAGE_CHARS = 4000
@@ -41,6 +43,7 @@ class Message(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+    images: list[str] = Field(default_factory=list, max_length=8)
 
 
 class ChatRequest(BaseModel):
@@ -80,10 +83,13 @@ def validate_history(messages: list[Message]) -> list[dict[str, str]]:
         raise HTTPException(status_code=400, detail="Last message must be from user")
 
     total = sum(len(item.content) for item in messages)
+    image_total = sum(len(image) for item in messages for image in item.images)
+    if image_total > 3_600_000:
+        raise HTTPException(status_code=413, detail="Image payload is too large")
     if total > MAX_TOTAL_CHARS:
         raise HTTPException(status_code=413, detail="Conversation context is too large")
 
-    return [{"role": item.role, "content": item.content} for item in messages]
+    return [{"role": item.role, "content": item.content, **({"images": item.images} if item.images else {})} for item in messages]
 
 
 @app.get("/health")
@@ -114,6 +120,9 @@ async def completions(
 ) -> dict[str, Any]:
     authorize(authorization)
     messages = validate_history(body.messages)
+    has_images = any(message.get("images") for message in messages)
+    selected_model = VISION_MODEL if has_images else MODEL
+    selected_model_id = VISION_MODEL_ID if has_images else MODEL_ID
     messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
 
     options = {
@@ -127,16 +136,23 @@ async def completions(
     }
 
     try:
-        async with generation_slots:
+        try:
+            await asyncio.wait_for(generation_slots.acquire(), timeout=8.0)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=429, detail="Model is busy; retry shortly") from exc
+        try:
             response = await app.state.http.post(
                 f"{OLLAMA_URL}/api/chat",
                 json={
-                    "model": MODEL,
+                    "model": selected_model,
                     "messages": messages,
                     "stream": False,
+                    **({"think": False} if has_images else {}),
                     "options": options
                 }
             )
+        finally:
+            generation_slots.release()
 
         response.raise_for_status()
         result = response.json()
@@ -150,7 +166,7 @@ async def completions(
             "id": f"chatcmpl-aura-{time.time_ns()}",
             "object": "chat.completion",
             "created": int(time.time()),
-            "model": MODEL_ID,
+            "model": selected_model_id,
             "choices": [{
                 "index": 0,
                 "message": {"role": "assistant", "content": content},

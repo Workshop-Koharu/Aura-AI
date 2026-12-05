@@ -14,7 +14,7 @@ type ModelPayload = {
   message?: unknown;
 };
 
-const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const MODEL_INPUT_BUDGET = 5_200;
 
@@ -195,6 +195,24 @@ export async function POST(request: Request) {
 
   endpointMessages.reverse();
 
+  const rawImages = Array.isArray(record.images) ? record.images : [];
+  if (rawImages.length > 8) return json({ error: "이미지는 한 번에 최대 8개까지 첨부할 수 있어요." }, 400);
+  const imagePayloads: string[] = [];
+  let imageBytes = 0;
+  for (const item of rawImages) {
+    if (!item || typeof item !== "object") return json({ error: "이미지 데이터 형식이 올바르지 않습니다." }, 400);
+    const image = item as Record<string, unknown>;
+    if (image.mimeType !== "image/jpeg" || typeof image.data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(image.data)) return json({ error: "지원하지 않는 이미지 형식입니다." }, 400);
+    imageBytes += Math.floor(image.data.length * 3 / 4);
+    if (imageBytes > 2_700_000) return json({ error: "이미지 전체 용량이 너무 큽니다. 이미지 크기를 줄여 주세요." }, 413);
+    imagePayloads.push(image.data);
+  }
+  if (imagePayloads.length) {
+    const lastUser = [...endpointMessages].reverse().find(item => item.role === "user");
+    if (!lastUser) return json({ error: "이미지를 연결할 사용자 메시지가 없습니다." }, 400);
+    (lastUser as typeof lastUser & { images?: string[] }).images = imagePayloads;
+  }
+
   const preferences = record.preferences && typeof record.preferences === "object" ? record.preferences as Record<string, unknown> : {};
   const lastUserText = [...messages].reverse().find(item => item.role === "user")?.content ?? "";
   const restrictedSearch = isRestrictedSearchQuery(lastUserText);
@@ -215,7 +233,7 @@ export async function POST(request: Request) {
   const systemPrompt = [
     "You are Aura, a helpful Korean-first assistant. Unless the user explicitly requests another language, respond naturally and fluently in Korean. Never switch to Chinese or output Chinese characters for ordinary Korean greetings or simple conversation.",
     'For a Korean greeting such as "안녕", reply naturally in Korean, for example: "안녕하세요! 무엇을 도와드릴까요?".',
-    "Do not invent facts. State uncertainty clearly. Use readable Markdown when useful.",
+    "Do not invent facts. State uncertainty clearly. Use readable Markdown when useful. When analyzing images, describe visible content and answer questions about objects, scenes, layouts, and text. Never identify a real person or infer sensitive personal traits from an image.",
     `Response style: ${style}. Response length: ${length}. Preferred language: ${language}.`,
     preferences.factualMode === true ? "Prioritize accuracy, distinguish facts from estimates, and state uncertainty." : "Keep answers helpful and balanced.",
     preferences.structuredAnswers === true ? "Use headings and lists when they improve readability." : "Prefer natural paragraphs unless structure is useful.",
@@ -249,9 +267,9 @@ export async function POST(request: Request) {
         Authorization: `Bearer ${secret}`
       },
       body: JSON.stringify({
-        model: "aura-korean-1.7b",
+        model: imagePayloads.length ? "aura-vision-qwen3.5-2b" : "aura-korean-1.7b",
         messages: endpointMessages,
-        max_tokens: 512,
+        max_tokens: imagePayloads.length ? 256 : 512,
         temperature: 0.7,
         top_p: 0.85,
       }),
@@ -264,10 +282,12 @@ export async function POST(request: Request) {
       const message = upstream.status === 401 || upstream.status === 403
         ? "AI 서버 인증 설정을 확인해야 합니다."
         : upstream.status === 429
-          ? "AI 서버가 바쁩니다. 잠시 후 다시 시도해 주세요."
-          : "AI 서버에서 오류가 발생했습니다.";
+          ? "AI 서버가 다른 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요."
+          : upstream.status === 504
+            ? "AI 답변 시간이 초과됐어요. 질문을 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요."
+            : "AI 서버에서 오류가 발생했습니다.";
 
-      return json({ error: message }, 502);
+      return json({ error: message }, upstream.status === 504 ? 504 : 502);
     }
 
     const raw = await readBoundedResponse(upstream);
