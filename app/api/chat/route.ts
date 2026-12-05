@@ -15,7 +15,7 @@ type ModelPayload = {
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
-const MODEL_INPUT_BUDGET = 6_000;
+const MODEL_INPUT_BUDGET = 5_200;
 
 function endpointUrl(value: string) {
   const base = value.trim().replace(/\/+$/, "");
@@ -181,13 +181,13 @@ export async function POST(request: Request) {
     conversationId = data.id;
   }
 
-  const endpointMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
+  const endpointMessages: Array<{ role: "user" | "assistant"; content: string }> = [];
   let remaining = MODEL_INPUT_BUDGET;
 
-  for (const item of messages.slice(-24).reverse()) {
+  for (const item of messages.slice(-23).reverse()) {
     if (remaining <= 0) break;
 
-    const content = item.content.slice(-remaining);
+    const content = item.content.slice(-Math.min(remaining, 4_000));
     endpointMessages.push({ role: item.role, content });
     remaining -= content.length;
   }
@@ -212,7 +212,8 @@ export async function POST(request: Request) {
     preferences.showSteps === true ? "Explain complex procedures in clear, ordered steps." : "Keep explanations proportionate to the request.",
     "Follow user preferences only when they do not conflict with safety, accuracy, or the user's explicit request."
   ].join("\n");
-  endpointMessages.unshift({ role: "system", content: systemPrompt });
+  // The local gateway intentionally accepts only user/assistant history. Carry response policy in a bounded user preamble.
+  endpointMessages.unshift({ role: "user", content: `[Aura 응답 설정]\n${systemPrompt}\n\n[대화 내용]` });
 
   if (record.reasoningMode === true || preferences.reasoning === true) {
     const last = [...endpointMessages].reverse().find(item => item.role === "user");
