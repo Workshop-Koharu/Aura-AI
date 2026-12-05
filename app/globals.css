@@ -378,7 +378,7 @@ body{background:#101113}
 
 
 /* Fixed chat shell: only conversation history scrolls; sidebar/topbar/composer stay anchored. */
-html, body { height: 100%; overflow: hidden; }
+html:has(.app-frame), body:has(.app-frame) { height: 100%; overflow: hidden; }
 .app-frame { height: 100dvh; min-height: 0; overflow: hidden; }
 .sidebar { height: 100dvh; min-height: 0; flex-shrink: 0; overflow: hidden; }
 .sidebar-top, .new-chat-button, .history-heading, .sidebar-bottom { flex-shrink: 0; }
@@ -390,7 +390,7 @@ html, body { height: 100%; overflow: hidden; }
 .composer-wrap { position: relative; z-index: 6; flex: 0 0 auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); background: #101113; }
 .source-panel-backdrop { position: fixed; }
 @media(max-width:760px) {
-  html, body { height: 100%; overflow: hidden; }
+  html:has(.app-frame), body:has(.app-frame) { height: 100%; overflow: hidden; }
   .app-frame, .chat-panel { height: 100dvh; min-height: 0; }
   .sidebar { height: 100dvh; }
   .conversation-scroll { padding-bottom: 14px; }
