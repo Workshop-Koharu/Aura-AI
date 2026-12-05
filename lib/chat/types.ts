@@ -5,6 +5,7 @@ export type ChatMessage = {
   content: string;
   created_at?: string;
   sources?: { id: number; title: string; url: string; snippet: string; domain: string; publishedAt?: string }[];
+  reasoningSummary?: string;
 };
 
 export type ConversationSummary = {

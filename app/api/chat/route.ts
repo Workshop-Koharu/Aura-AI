@@ -239,6 +239,7 @@ export async function POST(request: Request) {
   }
 
   let content: string;
+  let reasoningSummary = "";
 
   try {
     const upstream = await fetch(endpointUrl(endpoint), {
@@ -283,6 +284,8 @@ export async function POST(request: Request) {
     if (generated.length > 24_000) return json({ error: "AI 답변이 허용된 크기를 초과했습니다." }, 502);
 
     content = generated;
+    const reasoningMatch = content.match(/^\s*###\s*추론 요약\s*\n([\s\S]*?)(?=\n###\s*답변\s*\n|$)/i);
+    if (reasoningMatch) { reasoningSummary = reasoningMatch[1].trim().slice(0, 6000); content = content.replace(reasoningMatch[0], "").replace(/^\s*###\s*답변\s*\n/i, "").trim(); }
     if (sources.length) {
       const citationPattern = /\[출처\s*(\d+)\]/g;
       const foundCitations = [...content.matchAll(citationPattern)];
@@ -362,5 +365,5 @@ export async function POST(request: Request) {
     }
   }
 
-  return json({ content, conversationId, persistenceWarning, sources, webSearchAttempted: shouldRunSearch });
+  return json({ content, reasoningSummary, conversationId, persistenceWarning, sources, webSearchAttempted: shouldRunSearch });
 }

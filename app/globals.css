@@ -363,3 +363,11 @@ body{background:#101113}
 .source-panel-list article>a{display:inline-flex;align-items:center;gap:6px;color:#d2dce5;font-size:11px;text-decoration:none}
 .source-panel-list article>a:hover{text-decoration:underline}
 @media(max-width:760px){.ai-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.source-panel{width:100%}.source-panel>header{padding:16px}.source-panel-list{padding:12px}}
+
+/* Reasoning stays collapsed until explicitly opened in a scrollable side panel. */
+.reasoning-footer{border-top:0;padding-top:8px;margin-top:8px}
+.reasoning-panel-content{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:22px 26px 48px;color:#d5dbe0;font-size:13px;line-height:1.9;overflow-wrap:anywhere}
+.reasoning-panel-content p{margin:0 0 14px}
+.reasoning-panel-content ul,.reasoning-panel-content ol{padding-left:22px;margin:10px 0 18px}
+.reasoning-panel-content li{padding:4px 0}
+.reasoning-panel-content h1,.reasoning-panel-content h2,.reasoning-panel-content h3{margin:20px 0 10px;color:#f2f4f6;font-size:15px}

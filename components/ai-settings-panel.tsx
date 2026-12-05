@@ -13,6 +13,8 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"showSteps",label:"순서대로 설명",description:"복잡한 과정은 단계별로 나눠 설명해요.",defaultValue:true},
     {id:"summaries",label:"마지막에 요약",description:"긴 답변 끝에 핵심만 다시 정리해요.",defaultValue:false},
     {id:"avoidRepetition",label:"같은 말 줄이기",description:"이미 설명한 내용을 되풀이하지 않아요.",defaultValue:true},
+    {id:"answerFirst",label:"핵심부터 답하기",description:"질문의 핵심에 먼저 답하고 필요한 설명을 이어가요.",defaultValue:true},
+    {id:"defineTerms",label:"용어 간단히 설명",description:"새로운 개념이 나오면 짧게 뜻을 덧붙여요.",defaultValue:true},
     {id:"showUncertainty",label:"불확실한 부분 표시",description:"추정이나 확인되지 않은 내용을 구분해요.",defaultValue:true},
   ]},
   { id: "voice", title: "말투와 언어", description: "Aura가 어떤 말투와 언어로 이야기할지 정해요.", icon: UserRound, items: [
@@ -24,11 +26,13 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"explainJargon",label:"어려운 용어 풀어쓰기",description:"전문 용어가 나오면 쉬운 말로 덧붙여요.",defaultValue:true},
     {id:"metricUnits",label:"미터법 사용",description:"길이와 무게 등은 미터법을 먼저 써요.",defaultValue:true},
     {id:"dateContext",label:"날짜를 분명하게 쓰기",description:"오늘·내일처럼 헷갈릴 수 있는 날짜를 구체적으로 적어요.",defaultValue:true},
+    {id:"avoidEmoji",label:"이모지 절제",description:"필요하지 않은 이모지는 자주 사용하지 않아요.",defaultValue:false},
   ]},
   { id: "reasoning", title: "생각과 풀이", description: "문제를 푸는 방식과 설명에 표시할 내용을 정해요.", icon: Sparkles, items: [
     {id:"reasoning",label:"추론 요약 보기",description:"답변에 핵심 접근 방식과 확인 근거를 요약해요.",defaultValue:false},
     {id:"showAssumptions",label:"전제 조건 표시",description:"답변이 어떤 조건을 바탕으로 하는지 알려줘요.",defaultValue:true},
     {id:"showAlternatives",label:"다른 방법도 보기",description:"선택지가 있으면 장단점을 함께 비교해요.",defaultValue:true},
+    {id:"checkConstraints",label:"조건 다시 확인",description:"요청에 포함된 조건을 빠뜨리지 않았는지 확인해요.",defaultValue:true},
     {id:"verifyCalculations",label:"계산 다시 확인",description:"수치와 단위가 맞는지 확인하도록 요청해요.",defaultValue:true},
     {id:"debugMode",label:"오류 원인 자세히 보기",description:"문제가 생긴 이유와 해결 지점을 나눠 설명해요.",defaultValue:false},
   ]},
@@ -38,6 +42,7 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"sourcePanel",label:"답변 아래 출처 모아보기",description:"답변 끝에 전체 출처를 여는 패널을 보여줘요.",defaultValue:true},
     {id:"sourcePriority",label:"원문과 공식 자료 우선",description:"가능하면 공식 문서와 원문을 먼저 찾아요.",defaultValue:true},
     {id:"searchFreshness",label:"최근 자료 우선",description:"검색 결과에서 최근에 갱신된 자료를 우선해요.",defaultValue:true},
+    {id:"searchOfficial",label:"공식 발표 먼저 찾기",description:"공식 기관과 서비스 운영자의 안내를 우선해요.",defaultValue:true},
   ]},
   { id: "coding", title: "코딩", description: "코드 작성과 오류 해결에 관한 설정이에요.", icon: Code2, items: [
     {id:"codeLanguage",label:"기본 코드 언어",description:"예제 코드에서 먼저 사용할 언어예요.",kind:"select",options:["자동으로 선택","TypeScript","JavaScript","Python","SQL","Java","C#","C++"],defaultValue:"자동으로 선택"},
@@ -48,6 +53,7 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"tests",label:"테스트 코드 포함",description:"적절한 경우 실행해 볼 테스트를 함께 작성해요.",defaultValue:false},
     {id:"explainErrors",label:"오류 메시지 설명",description:"오류 문구가 뜻하는 바를 풀어서 알려줘요.",defaultValue:true},
     {id:"diffFormat",label:"바뀐 부분 위주로 보기",description:"수정할 때 변경된 부분을 중심으로 보여줘요.",defaultValue:false},
+    {id:"explainArchitecture",label:"구조 함께 설명",description:"프로젝트 코드는 파일과 기능의 관계도 설명해요.",defaultValue:true},
   ]},
   { id: "files", title: "파일과 자료", description: "올린 파일을 읽고 답변에 활용하는 방법이에요.", icon: FileText, items: [
     {id:"fileNames",label:"파일 이름 표시",description:"대화에서 첨부한 파일 이름을 보여줘요.",defaultValue:true},
@@ -56,6 +62,7 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"citeFiles",label:"파일 근거 구분",description:"파일에서 가져온 내용인지 알 수 있게 표시해요.",defaultValue:true},
     {id:"summarizeFiles",label:"긴 파일 먼저 요약",description:"내용이 긴 파일은 핵심부터 정리해요.",defaultValue:true},
     {id:"toolStatus",label:"작업 상태 표시",description:"파일을 읽거나 도구를 쓰는 동안 상태를 알려줘요.",defaultValue:true},
+    {id:"preserveFormatting",label:"원본 서식 유지",description:"표와 문서의 구조를 가능한 한 유지해요.",defaultValue:true},
   ]},
   { id: "screen", title: "화면", description: "채팅 화면과 읽기 편의 설정이에요.", icon: Monitor, items: [
     {id:"theme",label:"화면 테마",description:"앱의 밝고 어두운 화면을 선택해요.",kind:"select",options:["다크","라이트","시스템 설정 따르기"],defaultValue:"다크"},
@@ -66,6 +73,7 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"linkNewTab",label:"외부 링크 새 탭에서 열기",description:"외부 사이트를 새 탭으로 열어요.",defaultValue:true},
     {id:"smoothScroll",label:"새 답변으로 이동",description:"새 답변이 오면 마지막 메시지로 이동해요.",defaultValue:true},
     {id:"compactMessages",label:"메시지 간격 줄이기",description:"대화 사이 여백을 조금 줄여요.",defaultValue:false},
+    {id:"showMessageTime",label:"메시지 시간 표시",description:"각 메시지에 작성 시각을 표시해요.",defaultValue:false},
   ]},
   { id: "privacy", title: "기록과 개인정보", description: "대화 기록과 이 기기에 저장하는 설정이에요.", icon: Shield, items: [
     {id:"saveHistory",label:"대화 기록 저장",description:"로그인한 경우 대화를 계정에 저장해요.",defaultValue:true},
@@ -75,7 +83,8 @@ const groups: { id: string; title: string; description: string; icon: typeof Mes
     {id:"privacyReminder",label:"개인정보 안내",description:"민감한 정보를 입력하지 않도록 안내해요.",defaultValue:false},
     {id:"localPreferences",label:"이 기기에 설정 저장",description:"설정값을 현재 브라우저에 저장해요.",defaultValue:true},
     {id:"confirmDelete",label:"대화 삭제 전 확인",description:"대화를 지우기 전에 한 번 더 확인해요.",defaultValue:true},
-    {id:"timestamps",label:"메시지 시간 표시",description:"각 메시지의 시간을 표시해요.",defaultValue:false},
+    {id:"timestamps",label:"시간 정보 표시",description:"필요한 경우 날짜와 시각을 함께 표시해요.",defaultValue:false},
+    {id:"clearLocalData",label:"로컬 설정 초기화",description:"이 브라우저에 저장된 사용자 설정을 초기화해요.",defaultValue:false},
   ]},
 ];
 
