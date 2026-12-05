@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import hmac
-import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -118,8 +117,10 @@ async def completions(
     messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
 
     options = {
-        "num_ctx": 8192,
+        "num_ctx": 4096,
         "num_predict": body.max_tokens,
+        "num_gpu": 0,
+        "num_thread": 6,
         "temperature": body.temperature,
         "top_p": body.top_p,
         "repeat_penalty": 1.08
@@ -140,7 +141,7 @@ async def completions(
         response.raise_for_status()
         result = response.json()
         content = (result.get("message") or {}).get("content", "").strip()
-        content = re.sub(r"[\u0000]", "", content)
+        content = content.replace("\x00", "")
 
         if not content:
             raise HTTPException(status_code=502, detail="Model returned an empty response")

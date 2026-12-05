@@ -165,3 +165,14 @@ pnpm lint
 pnpm build
 
 Do not delete Kaggle training-data, Kaggle latest-output, runtime-private credentials, model hub weights, adapter artifacts or user conversations as part of routine cleanup.
+
+## Post-audit inference recovery
+
+- The first live model request exposed a local GPU runtime failure: Ollama reported that the installed CUDA PTX toolchain was unsupported by the local GPU runtime.
+- The local gateway now explicitly sets num_gpu=0, num_ctx=4096 and num_thread=6. This keeps the local Qwen2.5 3B fallback on CPU and bounds its context and thread use.
+- A direct Ollama CPU-only request returned HTTP 200.
+- The local FastAPI gateway was restarted with the updated limits.
+- The Cloudflare tunnel connector for inference.koharu.live was reconnected using the existing token file. The token itself was not printed.
+- The public Aura health endpoint now reports status=ok and model=aura-local-qwen2.5-3b.
+- A public model-completion smoke test returned HTTP 200 with a non-empty response.
+- The Kaggle training kernel is still RUNNING. The artifact-gated watcher remains active and will publish the fine-tuned adapter before pushing the new inference kernel.
