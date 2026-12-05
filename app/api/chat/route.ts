@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { validateMessages } from "@/lib/chat/validation";
 import { isRestrictedSearchQuery, searchWeb, shouldSearchWeb, type WebSource } from "@/lib/chat/web-search";
@@ -231,4 +231,3 @@ export async function POST(request: Request) {
     return json({ error: timeout ? "AI ?쒕쾭???묒뾽???꾨떖?섎뒗 ?쒓컙??珥덇낵?먯뼱??" : "AI ?쒕쾭???곌껐?????놁뒿?덈떎." }, 502);
   }
 }
-
