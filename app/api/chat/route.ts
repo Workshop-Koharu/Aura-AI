@@ -181,7 +181,7 @@ export async function POST(request: Request) {
     conversationId = data.id;
   }
 
-  const endpointMessages: Array<{ role: "user" | "assistant"; content: string }> = [];
+  const endpointMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
   let remaining = MODEL_INPUT_BUDGET;
 
   for (const item of messages.slice(-24).reverse()) {
@@ -194,10 +194,30 @@ export async function POST(request: Request) {
 
   endpointMessages.reverse();
 
-  if (record.reasoningMode === true && endpointMessages.length > 0) {
-    const last = endpointMessages[endpointMessages.length - 1];
-    if (last.role === "user") {
-      last.content += "\n\nProvide a concise, verifiable explanation of the key steps and assumptions. Do not reveal private internal reasoning.";
+  const preferences = record.preferences && typeof record.preferences === "object" ? record.preferences as Record<string, unknown> : {};
+  const allowedStyles = ["균형", "친근함", "전문적", "간결함", "학술적"];
+  const allowedLengths = ["짧게", "보통", "자세히", "매우 자세히"];
+  const allowedLanguages = ["한국어", "English", "사용자 언어 자동 감지"];
+  const style = typeof preferences.responseStyle === "string" && allowedStyles.includes(preferences.responseStyle) ? preferences.responseStyle : "균형";
+  const length = typeof preferences.responseLength === "string" && allowedLengths.includes(preferences.responseLength) ? preferences.responseLength : "보통";
+  const language = typeof preferences.language === "string" && allowedLanguages.includes(preferences.language) ? preferences.language : "한국어";
+  const systemPrompt = [
+    "You are Aura, a helpful Korean-first assistant. Unless the user explicitly requests another language, respond naturally and fluently in Korean. Never switch to Chinese or output Chinese characters for ordinary Korean greetings or simple conversation.",
+    'For a Korean greeting such as "안녕", reply naturally in Korean, for example: "안녕하세요! 무엇을 도와드릴까요?".',
+    "Do not invent facts. State uncertainty clearly. Use readable Markdown when useful.",
+    `Response style: ${style}. Response length: ${length}. Preferred language: ${language}.`,
+    preferences.factualMode === true ? "Prioritize accuracy, distinguish facts from estimates, and state uncertainty." : "Keep answers helpful and balanced.",
+    preferences.structuredAnswers === true ? "Use headings and lists when they improve readability." : "Prefer natural paragraphs unless structure is useful.",
+    preferences.avoidRepetition === true ? "Avoid repeating the same point." : "Provide context when useful.",
+    preferences.showSteps === true ? "Explain complex procedures in clear, ordered steps." : "Keep explanations proportionate to the request.",
+    "Follow user preferences only when they do not conflict with safety, accuracy, or the user's explicit request."
+  ].join("\n");
+  endpointMessages.unshift({ role: "system", content: systemPrompt });
+
+  if (record.reasoningMode === true || preferences.reasoning === true) {
+    const last = [...endpointMessages].reverse().find(item => item.role === "user");
+    if (last) {
+      last.content += "\n\nInclude a short, user-facing \"추론 요약\" describing the approach, key assumptions, and verification checks. Do not reveal private chain-of-thought or hidden internal reasoning.";
     }
   }
 
