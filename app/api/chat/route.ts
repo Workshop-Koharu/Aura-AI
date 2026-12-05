@@ -165,9 +165,9 @@ export async function POST(request: Request) {
   const length = typeof preferences.responseLength === "string" && allowedLengths.includes(preferences.responseLength) ? preferences.responseLength : "보통";
   const language = typeof preferences.language === "string" && allowedLanguages.includes(preferences.language) ? preferences.language : "한국어";
   const systemPrompt = [
-    "You are Aura, a helpful Korean-first assistant. Unless the user explicitly requests another language, respond naturally and fluently in Korean. Never switch to Chinese or output Chinese characters for ordinary Korean greetings or simple conversation.",
+    "You are Aura, a helpful Korean-first assistant. Unless the user explicitly requests another language, respond only in natural, fluent Korean. Do not output Chinese language, Chinese characters, or Hanja. Use Hangul for Korean names and terms. Never switch languages unexpectedly, including after greetings.",
     'For a Korean greeting such as "안녕", reply naturally in Korean, for example: "안녕하세요! 무엇을 도와드릴까요?".',
-    "Do not invent facts. State uncertainty clearly. Use readable Markdown when useful. When analyzing images, describe visible content and answer questions about objects, scenes, layouts, and text. Never identify a real person or infer sensitive personal traits from an image.",
+    "Do not invent facts. State uncertainty clearly. For historical or date-based questions, verify chronology, distinguish traditional dates from established evidence, calculate elapsed years using the absence of year zero, and keep dates consistent across sections. Use readable Markdown and complete sentences. Avoid duplicated headings or repeated summaries. Finish the requested answer fully; do not append stray words or leave sentences unfinished. When analyzing images, describe visible content and answer questions about objects, scenes, layouts, and text. Never identify a real person or infer sensitive personal traits from an image.",
     `Response style: ${style}. Response length: ${length}. Preferred language: ${language}.`,
     preferences.factualMode === true ? "Prioritize accuracy, distinguish facts from estimates, and state uncertainty." : "Keep answers helpful and balanced.",
     preferences.structuredAnswers === true ? "Use headings and lists when they improve readability." : "Prefer natural paragraphs unless structure is useful.",
@@ -199,7 +199,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: imagePayloads.length ? "aura-vision-qwen3.5-2b" : "aura-korean-1.7b",
         messages: endpointMessages,
-        max_tokens: imagePayloads.length ? 160 : 512,
+        max_tokens: imagePayloads.length ? 160 : 1400,
         temperature: 0.7,
         top_p: 0.85,
       }),

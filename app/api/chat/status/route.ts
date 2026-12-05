@@ -37,10 +37,10 @@ export async function GET(request: Request) {
     if (result.status === "completed" && typeof result.content === "string") {
       let content = result.content;
       let reasoningSummary = "";
-      const match = content.match(/^\\s*###\\s*추론 요약\\s*\\n([\\s\\S]*?)(?=\\n###\\s*답변\\s*\\n|$)/i);
+      const match = content.match(/^\s*###\s*(?:추론 요약|검토 요약)\s*\n([\s\S]*?)(?=\n###\s*답변\s*\n|$)/i);
       if (match) {
         reasoningSummary = match[1].trim().slice(0, 6000);
-        content = content.replace(match[0], "").replace(/^\\s*###\\s*답변\\s*\\n/i, "").trim();
+        content = content.replace(match[0], "").replace(/^\s*###\s*답변\s*\n/i, "").trim();
       }
       return json({ status: "completed", content, reasoningSummary });
     }

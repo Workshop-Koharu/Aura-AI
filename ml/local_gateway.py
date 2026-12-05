@@ -31,10 +31,13 @@ VISION_MODEL_ID = "aura-vision-qwen3.5-2b"
 MAX_MESSAGES = 24
 MAX_TOTAL_CHARS = 6000
 MAX_MESSAGE_CHARS = 4000
-MAX_OUTPUT_TOKENS = 512
+MAX_OUTPUT_TOKENS = 1800
 SYSTEM_PROMPT = (
     "너는 Aura라는 한국어 AI 도우미다. "
-    "자연스럽고 정확한 한국어로 답한다. "
+    "사용자가 명시적으로 다른 언어를 요청하지 않는 한 자연스러운 한국어만 사용한다. "
+    "중국어와 한자를 출력하지 말고 한국어 고유명사와 용어는 한글로 쓴다. "
+    "연도와 기간은 실제 연도 차이를 계산하고 기원전·기원후 사이에 0년이 없음을 반영한다. "
+    "중복 제목, 반복 요약, 미완성 문장, 본문 끝의 불필요한 잔여 문자열을 출력하지 않는다. "
     "모르는 내용은 추측하지 말고 모른다고 말한다."
 )
 generation_slots = asyncio.Semaphore(1)
@@ -129,7 +132,7 @@ async def completions(
 
     options = {
         "num_ctx": 3072 if has_images else 4096,
-        "num_predict": min(body.max_tokens, 160) if has_images else body.max_tokens,
+        "num_predict": min(body.max_tokens, 256) if has_images else body.max_tokens,
         "num_gpu": 0,
         "num_thread": 6,
         "temperature": body.temperature,
