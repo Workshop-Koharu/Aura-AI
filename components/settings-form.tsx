@@ -47,8 +47,8 @@ export default function SettingsForm({ email, nickname, avatarUrl }: { email: st
       if (authError || !authData.user) throw authError ?? new Error("로그인이 필요합니다.");
       let avatarUrlToSave: string | null = avatar && !avatar.startsWith("blob:") && !avatar.startsWith("data:") ? avatar : null;
       if (avatarFile) {
-        const path = authData.user.id + "/" + crypto.randomUUID() + ".webp";
-        const { error: uploadError } = await supabase.storage.from("avatars").upload(path, avatarFile, { contentType: "image/webp", cacheControl: "31536000" });
+        const path = authData.user.id + "/profile.webp";
+        const { error: uploadError } = await supabase.storage.from("avatars").upload(path, avatarFile, { contentType: "image/webp", cacheControl: "3600", upsert: true });
         if (uploadError) throw uploadError;
         avatarUrlToSave = supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
       }

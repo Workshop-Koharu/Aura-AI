@@ -50,7 +50,7 @@ export default function ChatApp({ user }: Props) {
     if (!user) return;
     try {
       const response = await fetch("/api/conversations", { cache: "no-store" });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error("대화 목록을 불러오지 못했어요.");
       const data = await response.json() as { conversations?: ConversationSummary[] };
       setConversations(data.conversations ?? []);
     } catch { setNotice("대화 목록을 불러오지 못했어요."); }
@@ -61,6 +61,7 @@ export default function ChatApp({ user }: Props) {
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, loading]);
 
   const startNewChat = () => {
+    attachments.forEach(item => { if (item.preview) URL.revokeObjectURL(item.preview); });
     setMessages([]); setConversationId(null); setNotice(""); setAttachments([]);
     router.replace("/"); inputRef.current?.focus();
   };
@@ -84,12 +85,18 @@ export default function ChatApp({ user }: Props) {
   }, [user?.id]);
 
   const addFiles = async (files: FileList | File[]) => {
-    const selected = Array.from(files).slice(0, 8);
+    const remainingSlots = Math.max(0, 8 - attachments.length);
+    if (remainingSlots === 0) { setNotice("첨부 파일은 한 번에 최대 8개까지 추가할 수 있어요."); return; }
+    const selected = Array.from(files).slice(0, remainingSlots);
+    let queuedBytes = attachments.reduce((sum, item) => sum + item.file.size, 0);
     for (const file of selected) {
+      if (file.size > 5 * 1024 * 1024 || queuedBytes + file.size > 15 * 1024 * 1024) { setNotice("파일당 5MB, 전체 첨부 15MB까지 지원합니다."); continue; }
+      queuedBytes += file.size;
       const id = crypto.randomUUID();
       const isImage = file.type.startsWith("image/");
       const isText = file.type.startsWith("text/") || /\.(txt|md|json|csv|log|py|js|ts|tsx|jsx|html|css|sql)$/i.test(file.name);
-      const item: Attachment = { id, file, name: file.name, kind: isImage ? "image" : isText ? "text" : "file", preview: isImage ? URL.createObjectURL(file) : undefined, status: isImage || isText ? "processing" : "ready" };
+      if (!isImage && !isText) { setNotice("이 파일 형식은 지원하지 않습니다. 이미지 또는 텍스트 파일을 선택해 주세요."); continue; }
+      const item: Attachment = { id, file, name: file.name, kind: isImage ? "image" : "text", preview: isImage ? URL.createObjectURL(file) : undefined, status: "processing" };
       setAttachments(current => [...current, item]);
       try {
         let extracted = "";
@@ -107,8 +114,7 @@ export default function ChatApp({ user }: Props) {
           const worker = await window.Tesseract.createWorker("kor+eng");
           try { const result = await worker.recognize(file); extracted = result.data.text.trim(); }
           finally { await worker.terminate(); }
-          const dims = await new Promise<string>(resolve => { const img = new window.Image(); img.onload = () => resolve(`이미지 크기: ${img.naturalWidth}×${img.naturalHeight}`); img.onerror = () => resolve("이미지 파일"); img.src = URL.createObjectURL(file); });
-          extracted = [dims, extracted ? `OCR 텍스트:\n${extracted}` : "이미지에서 인식된 텍스트가 없습니다."].join("\n");
+          extracted = extracted ? `OCR 텍스트:\n${extracted}` : "이미지에서 인식된 텍스트가 없습니다.";
         }
         setAttachments(current => current.map(a => a.id === id ? { ...a, extracted, status: "ready" } : a));
       } catch {
@@ -129,22 +135,33 @@ export default function ChatApp({ user }: Props) {
     if ((!prompt && !attachments.length) || loading) return;
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
     const attachmentContext = attachments.map(a => `[첨부 파일: ${a.name}]\n${a.extracted || (a.kind === "file" ? "이 파일 형식은 텍스트 추출을 지원하지 않습니다." : "")}`).join("\n\n");
-    const content = [prompt.slice(0, 3500), attachmentContext.slice(0, 8000)].filter(Boolean).join("\n\n").slice(0, 11500);
+    const content = [prompt.slice(0, 2500), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
     const nextMessages = [...messages, newMessage("user", content)];
+    let contextBudget = 6000;
+    const compactMessages: Array<{ role: ChatMessage["role"]; content: string }> = [];
+    for (const item of nextMessages.slice(-24).reverse()) {
+      if (contextBudget <= 0) break;
+      const text = item.content.slice(-contextBudget);
+      compactMessages.push({ role: item.role, content: text });
+      contextBudget -= text.length;
+    }
+    compactMessages.reverse();
+    attachments.forEach(item => { if (item.preview) URL.revokeObjectURL(item.preview); });
     setMessages(nextMessages); setInput(""); setAttachments([]); setLoading(true); setNotice(""); setToolsOpen(false);
     try {
       const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ messages: nextMessages.map(({ role, content: text }) => ({ role, content: text })), conversationId, reasoningMode }),
+        body: JSON.stringify({ messages: compactMessages, conversationId, reasoningMode }),
         cache: "no-store"
       });
-      const data = await response.json() as { content?: string; conversationId?: string; error?: string };
+      const data = await response.json() as { content?: string; conversationId?: string; persistenceWarning?: boolean; error?: string };
       if (!response.ok || !data.content) throw new Error(data.error || "답변을 가져오지 못했어요.");
       if (data.conversationId) {
         setConversationId(data.conversationId); router.replace(`/?id=${encodeURIComponent(data.conversationId)}`);
-        if (!conversationId) void fetch(`/api/conversations/${encodeURIComponent(data.conversationId)}/title`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firstUserMessage: prompt || "첨부 파일 분석", assistantMessage: data.content }), cache: "no-store" }).then(() => refreshHistory());
+        if (!conversationId) void fetch(`/api/conversations/${encodeURIComponent(data.conversationId)}/title`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firstUserMessage: prompt || "첨부 파일 분석", assistantMessage: data.content }), cache: "no-store" }).then(() => refreshHistory()).catch(() => setNotice("대화 제목을 자동 생성하지 못했어요."));
       }
       setMessages(current => [...current, newMessage("assistant", data.content!)]);
+      if (data.persistenceWarning) setNotice("답변은 생성됐지만 대화 기록을 저장하지 못했어요.");
       if (user) void refreshHistory();
     } catch (error) { setNotice(error instanceof Error ? error.message : "연결에 실패했어요. 잠시 후 다시 시도해 주세요."); }
     finally { setLoading(false); inputRef.current?.focus(); }

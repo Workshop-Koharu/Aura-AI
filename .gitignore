@@ -19,3 +19,4 @@ kaggle/**/downloaded-output/
 kaggle/**/.ipynb_checkpoints/
 __pycache__/
 *.pyc
+tmp-training-output/
