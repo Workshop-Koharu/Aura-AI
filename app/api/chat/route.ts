@@ -212,14 +212,14 @@ export async function POST(request: Request) {
     preferences.showSteps === true ? "Explain complex procedures in clear, ordered steps." : "Keep explanations proportionate to the request.",
     "Follow user preferences only when they do not conflict with safety, accuracy, or the user's explicit request."
   ].join("\n");
-  // The local gateway intentionally accepts only user/assistant history. Carry response policy in a bounded user preamble.
-  endpointMessages.unshift({ role: "user", content: `[Aura 응답 설정]\n${systemPrompt}\n\n[대화 내용]` });
-
-  if (record.reasoningMode === true || preferences.reasoning === true) {
-    const last = [...endpointMessages].reverse().find(item => item.role === "user");
-    if (last) {
-      last.content += "\n\nInclude a short, user-facing \"추론 요약\" describing the approach, key assumptions, and verification checks. Do not reveal private chain-of-thought or hidden internal reasoning.";
-    }
+  // The local gateway accepts only user/assistant history. Attach a bounded instruction suffix to the latest user turn.
+  const lastUserMessage = [...endpointMessages].reverse().find(item => item.role === "user");
+  if (lastUserMessage) {
+    const reasoningInstruction = record.reasoningMode === true || preferences.reasoning === true
+      ? "\n\n추론 요약: 핵심 접근 방식, 주요 가정, 확인한 사항을 짧게 요약해 주세요. 비공개 내부 추론 과정은 공개하지 마세요."
+      : "";
+    const instructionSuffix = `\n\n[Aura 응답 설정]\n${systemPrompt}${reasoningInstruction}`;
+    lastUserMessage.content = `${lastUserMessage.content.slice(0, Math.max(0, 4_000 - instructionSuffix.length))}${instructionSuffix}`;
   }
 
   let content: string;
