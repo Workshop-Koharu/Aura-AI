@@ -53,6 +53,27 @@ async function readBoundedRequest(request: Request): Promise<unknown> {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
+
+function extractRosterEvidence(sources: WebSource[]): { list: string; sourceId: number } | null {
+  const patterns = [
+    /(?:the\s+)?(?:band|group)\s+consists\s+of\s+(.+?)(?=,\s*(?:who|which|that)\b|[.;]|$)/i,
+    /(?:the\s+)?(?:band|group)\s+(?:is\s+made\s+up\s+of|includes)\s+(.+?)(?=,\s*(?:who|which|that)\b|[.;]|$)/i,
+    /(?:members|lineup)\s+(?:are|include|consist\s+of)\s+(.+?)(?=,\s*(?:who|which|that)\b|[.;]|$)/i,
+    /(?:멤버|구성원)(?:는|은|으로는)\s+(.+?)(?:입니다|이다|으로\s*구성|[.;]|$)/i
+  ];
+  for (const source of sources) {
+    const snippet = source.snippet.replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
+    for (const pattern of patterns) {
+      const match = pattern.exec(snippet);
+      const list = match?.[1]?.trim().replace(/[,\s]+$/, "");
+      if (list && list.length >= 8 && list.length <= 260) {
+        return { list, sourceId: source.id };
+      }
+    }
+  }
+  return null;
+}
+
 const json = (data: unknown, status = 200) =>
   NextResponse.json(data, {
     status,
@@ -164,6 +185,15 @@ export async function POST(request: Request) {
   const style = typeof preferences.responseStyle === "string" && allowedStyles.includes(preferences.responseStyle) ? preferences.responseStyle : "편안하게";
   const length = typeof preferences.responseLength === "string" && allowedLengths.includes(preferences.responseLength) ? preferences.responseLength : "보통";
   const language = typeof preferences.language === "string" && allowedLanguages.includes(preferences.language) ? preferences.language : "한국어";
+  const isRosterQuestion = /멤버|구성원|멤버가|members?|lineup|roster/i.test(lastUserText);
+  if (isRosterQuestion && shouldRunSearch) {
+    const rosterEvidence = extractRosterEvidence(sources);
+    if (rosterEvidence) {
+      const content = "검색 자료에 명시된 구성원은 " + rosterEvidence.list + "입니다. [출처 " + rosterEvidence.sourceId + "]";
+      return json({ content, sources, webSearchAttempted: true }, 200);
+    }
+  }
+
   const preferenceRules: string[] = [];
   const enabled = (key: string) => preferences[key] === true;
   const selected = (key: string) => typeof preferences[key] === "string" ? String(preferences[key]) : "";

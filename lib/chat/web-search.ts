@@ -54,7 +54,7 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
           domain: domain || publisher || "검색 결과",
           publishedAt
         });
-        if (results.length >= 6) break;
+        if (results.length >= 10) break;
       }
       if (results.length) return results;
     } catch { /* try next provider */ }
