@@ -24,7 +24,7 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   const response = await fetch(url, {
     headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "application/rss+xml, application/xml, text/xml" },
     cache: "no-store",
-    signal: AbortSignal.timeout(8_000)
+    signal: AbortSignal.timeout(4_000)
   });
   if (!response.ok) throw new Error(`web_search_http_${response.status}`);
   const xml = (await response.text()).slice(0, 1_500_000);

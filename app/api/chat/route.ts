@@ -255,7 +255,7 @@ export async function POST(request: Request) {
         top_p: 0.85,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(48_000)
+      signal: AbortSignal.timeout(55_000)
     });
 
     if (!upstream.ok) {
