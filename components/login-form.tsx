@@ -39,6 +39,15 @@ export default function LoginForm() {
           });
 
       if (result.error) throw result.error;
+      if (mode === "login") {
+        // Older Aura builds stored profile photos as data URLs in user_metadata.
+        // Those values are copied into JWT cookies and can exceed Vercel header limits.
+        const legacyAvatar = result.data.user?.user_metadata?.avatar_url;
+        if (typeof legacyAvatar === "string" && legacyAvatar.startsWith("data:")) {
+          const { error } = await supabase.auth.updateUser({ data: { avatar_url: null } });
+          if (error) throw new Error("이전 프로필 이미지 정보를 정리하지 못했습니다. 다시 로그인해 주세요.");
+        }
+      }
       if (mode === "signup" && !result.data.session) {
         setPendingConfirmation(true);
         setMessage("계정이 생성됐어요. 가입 확인 메일을 보냈습니다. 메일이 도착하지 않으면 아래에서 다시 요청할 수 있어요.");
@@ -94,3 +103,4 @@ export default function LoginForm() {
     </form>
   );
 }
+
