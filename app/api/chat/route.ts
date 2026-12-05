@@ -229,9 +229,9 @@ export async function POST(request: Request) {
     const reasoningInstruction = record.reasoningMode === true || preferences.reasoning === true
       ? "\n\n추론 요약 표시: 답변 맨 앞에 '### 추론 요약' 제목 아래 1~3개의 짧은 항목으로 문제에 직접 관련된 접근 방식과 계산·검증 근거만 설명하세요. 사용자의 지식 수준이나 의도를 추측하지 말고, 실제로 하지 않은 확인을 했다고 주장하지 마세요. 이어서 '### 답변'을 작성하세요. 비공개 내부 추론 과정이나 숨겨진 생각은 공개하지 마세요."
       : "";
-    const searchContext = sources.length ? "\n\n[웹 검색 결과 — 아래에는 검색 결과의 제목·요약·매체·발행 시각이 포함될 수 있습니다. 검색 결과가 뒷받침하는 범위에서 답하고, 출처가 불충분하면 일반 지식으로 보완하되 불확실성을 밝혀 주세요. 근거가 되는 문장 끝에 [출처 N]을 표시하세요.]\n" + sources.map(source => "[출처 " + source.id + "] " + source.title + "\n요약: " + (source.snippet || "요약 없음") + "\nURL: " + source.url + "\n발행: " + (source.publishedAt ?? "날짜 미확인") + "\n매체: " + source.domain).join("\n\n") : "";
+    const searchContext = sources.length ? "\n\n[웹 검색 결과 — 아래에는 검색 결과의 제목·요약·매체·발행 시각이 포함될 수 있습니다. 검색 결과가 뒷받침하는 범위에서 답하고, 출처가 불충분하면 일반 지식으로 보완하되 불확실성을 밝혀 주세요. 근거가 되는 문장 끝에 [출처 N]을 표시하세요.]\n" + sources.slice(0, 4).map(source => "[출처 " + source.id + "] " + source.title.slice(0, 120) + "\n요약: " + (source.snippet || "요약 없음").slice(0, 200) + "\nURL: " + source.url.slice(0, 180) + "\n발행: " + (source.publishedAt ?? "날짜 미확인").slice(0, 40) + "\n매체: " + source.domain.slice(0, 40)).join("\n\n") : "";
     const instructionSuffix = `\n\n[Aura 응답 설정]\n${systemPrompt}${reasoningInstruction}${searchContext}`;
-    lastUserMessage.content = `${lastUserMessage.content.slice(0, Math.max(0, 4_000 - instructionSuffix.length))}${instructionSuffix}`;
+    lastUserMessage.content = `${lastUserMessage.content.slice(0, Math.max(0, 8_000 - instructionSuffix.length))}${instructionSuffix}`;
   }
 
   try {
