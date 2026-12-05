@@ -216,7 +216,7 @@ export async function POST(request: Request) {
   const lastUserMessage = [...endpointMessages].reverse().find(item => item.role === "user");
   if (lastUserMessage) {
     const reasoningInstruction = record.reasoningMode === true || preferences.reasoning === true
-      ? "\n\n추론 요약: 핵심 접근 방식, 주요 가정, 확인한 사항을 짧게 요약해 주세요. 비공개 내부 추론 과정은 공개하지 마세요."
+      ? "\n\n추론 요약 표시: 답변 맨 앞에 '### 추론 요약' 제목 아래 1~3개의 짧은 항목으로 문제에 직접 관련된 접근 방식과 계산·검증 근거만 설명하세요. 사용자의 지식 수준이나 의도를 추측하지 말고, 실제로 하지 않은 확인을 했다고 주장하지 마세요. 이어서 '### 답변'을 작성하세요. 비공개 내부 추론 과정이나 숨겨진 생각은 공개하지 마세요."
       : "";
     const instructionSuffix = `\n\n[Aura 응답 설정]\n${systemPrompt}${reasoningInstruction}`;
     lastUserMessage.content = `${lastUserMessage.content.slice(0, Math.max(0, 4_000 - instructionSuffix.length))}${instructionSuffix}`;
