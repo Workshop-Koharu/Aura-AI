@@ -60,7 +60,7 @@ try {
     const data = await call("/v1/chat/completions", {
       method: "POST",
       body: JSON.stringify({
-        model: isImage ? "aura-vision-qwen3.5-2b" : (process.env.AURA_MODEL || "aura-korean-1.7b"),
+        model: isImage ? "aura-vision-qwen3.5-2b" : (process.env.AURA_MODEL || "aura-local-qwen2.5-3b"),
         messages: [message],
         max_tokens: isImage ? 700 : 1400,
         temperature: 0.35

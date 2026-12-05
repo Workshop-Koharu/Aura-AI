@@ -33,7 +33,7 @@ server.tool(
   {
     prompt: z.string().min(1).max(12000),
     system: z.string().max(4000).optional(),
-    model: z.enum(["aura-korean-1.7b", "aura-vision-qwen3.5-2b"]).optional(),
+    model: z.enum(["aura-local-qwen2.5-3b", "aura-vision-qwen3.5-2b"]).optional(),
     imageBase64: z.string().max(3600000).optional()
   },
   async ({ prompt, system, model, imageBase64 }) => {
@@ -42,7 +42,7 @@ server.tool(
     messages.push({ role: "user", content: prompt, ...(imageBase64 ? { images: [imageBase64] } : {}) });
     const result = await request("/v1/chat/completions", {
       method: "POST",
-      body: JSON.stringify({ model: imageBase64 ? "aura-vision-qwen3.5-2b" : (model || "aura-korean-1.7b"), messages, max_tokens: imageBase64 ? 700 : 1400, temperature: 0.35 })
+      body: JSON.stringify({ model: imageBase64 ? "aura-vision-qwen3.5-2b" : (model || "aura-local-qwen2.5-3b"), messages, max_tokens: imageBase64 ? 700 : 1400, temperature: 0.35 })
     });
     const answer = result.choices?.[0]?.message?.content || "빈 답변";
     return { content: [{ type: "text", text: answer }] };
