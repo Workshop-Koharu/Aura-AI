@@ -31,10 +31,5 @@
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
-  "packageManager": "pnpm@12.23.0",
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "tesseract.js"
-    ]
-  }
+  "packageManager": "pnpm@12.23.0"
 }
