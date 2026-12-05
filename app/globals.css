@@ -375,3 +375,24 @@ body{background:#101113}
 .reasoning-panel-content ul,.reasoning-panel-content ol{padding-left:22px;margin:10px 0 18px}
 .reasoning-panel-content li{padding:4px 0}
 .reasoning-panel-content h1,.reasoning-panel-content h2,.reasoning-panel-content h3{margin:20px 0 10px;color:#f2f4f6;font-size:15px}
+
+
+/* Fixed chat shell: only conversation history scrolls; sidebar/topbar/composer stay anchored. */
+html, body { height: 100%; overflow: hidden; }
+.app-frame { height: 100dvh; min-height: 0; overflow: hidden; }
+.sidebar { height: 100dvh; min-height: 0; flex-shrink: 0; overflow: hidden; }
+.sidebar-top, .new-chat-button, .history-heading, .sidebar-bottom { flex-shrink: 0; }
+.history-list { min-height: 0; overscroll-behavior: contain; }
+.chat-panel { height: 100dvh; min-height: 0; overflow: hidden; }
+.chat-topbar { position: relative; z-index: 5; flex-shrink: 0; }
+.conversation-scroll { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.message-list { min-height: min-content; }
+.composer-wrap { position: relative; z-index: 6; flex: 0 0 auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); background: #101113; }
+.source-panel-backdrop { position: fixed; }
+@media(max-width:760px) {
+  html, body { height: 100%; overflow: hidden; }
+  .app-frame, .chat-panel { height: 100dvh; min-height: 0; }
+  .sidebar { height: 100dvh; }
+  .conversation-scroll { padding-bottom: 14px; }
+  .composer-wrap { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+}

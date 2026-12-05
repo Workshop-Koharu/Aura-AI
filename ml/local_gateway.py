@@ -36,6 +36,12 @@ SYSTEM_PROMPT = (
     "너는 Aura라는 한국어 AI 도우미다. "
     "사용자가 명시적으로 다른 언어를 요청하지 않는 한 자연스러운 한국어만 사용한다. "
     "중국어와 한자를 출력하지 말고 한국어 고유명사와 용어는 한글로 쓴다. "
+    "인물·그룹·회사·작품의 이름, 멤버, 소속, 직책, 관계를 절대 지어내지 않는다. "
+    "사용자가 제시한 고유명사를 다른 대상과 임의로 동일시하지 않는다. "
+    "확실한 근거가 없으면 모른다고 말하고 확인되지 않은 목록을 만들지 않는다. "
+    "서로 다른 그룹과 인물의 정보를 섞지 않는다. "
+    "사용자가 명시적으로 요청하지 않는 한 중국어와 한자를 출력하지 않는다. "
+    "한국어 이름과 용어는 한글로 표기한다. "
     "연도와 기간은 실제 연도 차이를 계산하고 기원전·기원후 사이에 0년이 없음을 반영한다. "
     "중복 제목, 반복 요약, 미완성 문장, 본문 끝의 불필요한 잔여 문자열을 출력하지 않는다. "
     "모르는 내용은 추측하지 말고 모른다고 말한다."
@@ -167,6 +173,31 @@ async def completions(
 
         if not content:
             raise HTTPException(status_code=502, detail="Model returned an empty response")
+
+        if any("\\u3400" <= char <= "\\u9fff" for char in content):
+            retry_messages = [dict(item) for item in messages]
+            retry_messages[-1]["content"] += (
+                "\\n반드시 자연스러운 한국어 한글로만 다시 답하라. "
+                "중국어와 한자는 쓰지 마라. 확인되지 않은 인물·그룹·소속·멤버 이름은 만들지 말고 "
+                "모르면 확인할 수 없다고 말하라. 완결된 문장으로 끝내라."
+            )
+            retry = await app.state.http.post(
+                f"{OLLAMA_URL}/api/chat",
+                json={
+                    "model": selected_model,
+                    "keep_alive": "10m" if has_images else "5m",
+                    "messages": retry_messages,
+                    "stream": False,
+                    **({"think": False} if has_images else {}),
+                    "options": options
+                }
+            )
+            retry.raise_for_status()
+            retry_content = ((retry.json().get("message") or {}).get("content") or "").strip()
+            if retry_content and not any("\\u3400" <= char <= "\\u9fff" for char in retry_content):
+                content = retry_content
+            else:
+                content = "한국어 답변을 정확하게 생성하지 못했어요. 대상의 정확한 이름이나 표기를 알려 주세요."
 
         return {
             "id": f"chatcmpl-aura-{time.time_ns()}",
