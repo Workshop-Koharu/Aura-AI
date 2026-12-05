@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -81,6 +82,32 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Aura Local Model Gateway", version="1.4.0", lifespan=lifespan)
+
+
+
+def contains_cjk(text: str) -> bool:
+    return any(0x3400 <= ord(char) <= 0x9FFF for char in text)
+
+
+def sanitize_cjk(text: str) -> str:
+    replacements = {
+        "漸變": "그라데이션",
+        "渐变": "그라데이션",
+        "圖像": "이미지",
+        "图像": "이미지",
+        "圖形": "도형",
+        "图形": "도형",
+        "背景": "배경",
+        "颜色": "색상",
+        "顏色": "색상",
+        "文字": "글자",
+        "無": "없음",
+    }
+    for source, replacement in replacements.items():
+        text = text.replace(source, replacement)
+    text = "".join(char for char in text if not 0x3400 <= ord(char) <= 0x9FFF)
+    text = re.sub(" {2,}", " ", text)
+    return text.strip()
 
 
 def authorize(value: str | None) -> None:
@@ -181,7 +208,7 @@ async def completions(
         if not content:
             raise HTTPException(status_code=502, detail="Model returned an empty response")
 
-        if any("\\u3400" <= char <= "\\u9fff" for char in content):
+        if contains_cjk(content):
             retry_messages = [dict(item) for item in messages]
             retry_messages[-1]["content"] += (
                 "\\n반드시 자연스러운 한국어 한글로만 다시 답하라. "
@@ -201,10 +228,12 @@ async def completions(
             )
             retry.raise_for_status()
             retry_content = ((retry.json().get("message") or {}).get("content") or "").strip()
-            if retry_content and not any("\\u3400" <= char <= "\\u9fff" for char in retry_content):
+            if retry_content and not contains_cjk(retry_content):
                 content = retry_content
             else:
-                content = "한국어 답변을 정확하게 생성하지 못했어요. 대상의 정확한 이름이나 표기를 알려 주세요."
+                content = sanitize_cjk(retry_content or content)
+                if not content or not any("가" <= char <= "힣" for char in content):
+                    content = "한국어 답변을 정확하게 생성하지 못했어요. 다시 요청해 주세요."
 
         return {
             "id": f"chatcmpl-aura-{time.time_ns()}",
