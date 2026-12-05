@@ -4,6 +4,7 @@ export type ChatMessage = {
   role: ChatRole;
   content: string;
   created_at?: string;
+  sources?: { id: number; title: string; url: string; snippet: string; domain: string; publishedAt?: string }[];
 };
 
 export type ConversationSummary = {

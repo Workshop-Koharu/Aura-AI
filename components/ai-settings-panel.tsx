@@ -1,120 +1,142 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Brain, ChevronDown, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { BookOpen, Code2, FileText, Globe2, MessageCircle, Monitor, RotateCcw, Search, Shield, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
 
 type Setting = { id: string; label: string; description: string; kind?: "toggle" | "select"; options?: string[]; defaultValue?: string | boolean };
-const groups: { title: string; description: string; items: Setting[] }[] = [
-  { title: "모델 및 응답", description: "모델 선택과 답변 생성 방식을 조정합니다.", items: [
-    {id:"model",label:"기본 모델",description:"현재 연결된 Aura 모델을 사용합니다.",kind:"select",options:["Aura 기본 모델","빠른 응답","정확도 우선"],defaultValue:"Aura 기본 모델"},
-    {id:"responseStyle",label:"응답 스타일",description:"답변의 기본 말투를 선택합니다.",kind:"select",options:["균형","친근함","전문적","간결함","학술적"],defaultValue:"균형"},
-    {id:"responseLength",label:"답변 길이",description:"기본 답변 분량입니다.",kind:"select",options:["짧게","보통","자세히","매우 자세히"],defaultValue:"보통"},
-    {id:"language",label:"응답 언어",description:"답변에 사용할 기본 언어입니다.",kind:"select",options:["한국어","English","사용자 언어 자동 감지"],defaultValue:"한국어"},
-    {id:"autoDetectLanguage",label:"입력 언어 자동 감지",description:"사용자가 입력한 언어에 맞춰 답변합니다.",defaultValue:true},
-    {id:"strictLanguage",label:"선택 언어 유지",description:"특별히 요청하지 않으면 설정 언어를 유지합니다.",defaultValue:true},
-    {id:"temperature",label:"창의적인 표현",description:"답변 표현의 다양성을 높입니다.",defaultValue:false},
-    {id:"factualMode",label:"정확성 우선 모드",description:"추측보다 확인 가능한 정보와 불확실성 표시를 우선합니다.",defaultValue:true},
-    {id:"structuredAnswers",label:"구조화된 답변",description:"필요한 경우 제목과 목록으로 정리합니다.",defaultValue:true},
-    {id:"avoidRepetition",label:"반복 표현 줄이기",description:"같은 설명을 불필요하게 반복하지 않습니다.",defaultValue:true},
+const groups: { id: string; title: string; description: string; icon: typeof MessageCircle; items: Setting[] }[] = [
+  { id: "answers", title: "답변", description: "답변을 얼마나 자세히, 어떤 방식으로 받을지 정해요.", icon: MessageCircle, items: [
+    {id:"responseLength",label:"답변 분량",description:"짧고 빠른 답변부터 자세한 설명까지.",kind:"select",options:["짧게","보통","자세히","아주 자세히"],defaultValue:"보통"},
+    {id:"structuredAnswers",label:"제목과 목록 사용",description:"내용이 길 때 제목과 목록으로 나눠 보여줘요.",defaultValue:true},
+    {id:"factualMode",label:"정확한 정보 우선",description:"모르는 내용은 지어내지 않고 불확실하다고 말해요.",defaultValue:true},
+    {id:"examples",label:"예시 함께 보기",description:"이해에 도움이 되면 짧은 예시를 덧붙여요.",defaultValue:true},
+    {id:"showSteps",label:"순서대로 설명",description:"복잡한 과정은 단계별로 나눠 설명해요.",defaultValue:true},
+    {id:"summaries",label:"마지막에 요약",description:"긴 답변 끝에 핵심만 다시 정리해요.",defaultValue:false},
+    {id:"avoidRepetition",label:"같은 말 줄이기",description:"이미 설명한 내용을 되풀이하지 않아요.",defaultValue:true},
+    {id:"showUncertainty",label:"불확실한 부분 표시",description:"추정이나 확인되지 않은 내용을 구분해요.",defaultValue:true},
   ]},
-  { title: "추론 및 설명", description: "답변의 핵심 근거와 풀이 요약을 표시합니다.", items: [
-    {id:"reasoning",label:"추론 요약 표시",description:"답변에 핵심 접근 방식과 판단 근거 요약을 포함합니다.",defaultValue:false},
-    {id:"showSteps",label:"단계별 풀이",description:"복잡한 문제를 단계별 결과로 설명합니다.",defaultValue:true},
-    {id:"showAssumptions",label:"가정 표시",description:"답변에 사용한 주요 가정을 구분합니다.",defaultValue:true},
-    {id:"showUncertainty",label:"불확실성 표시",description:"확실하지 않은 부분을 명확하게 알립니다.",defaultValue:true},
-    {id:"showAlternatives",label:"대안 비교",description:"유의미한 선택지가 있을 때 차이를 비교합니다.",defaultValue:true},
-    {id:"verifyCalculations",label:"계산 검산",description:"수치 계산을 한 번 더 확인하도록 요청합니다.",defaultValue:true},
-    {id:"codeExplanation",label:"코드 동작 설명",description:"코드 예제에 핵심 동작 설명을 덧붙입니다.",defaultValue:true},
-    {id:"debugMode",label:"디버깅 분석",description:"오류 원인과 재현 조건을 구분해 설명합니다.",defaultValue:false},
+  { id: "voice", title: "말투와 언어", description: "Aura가 어떤 말투와 언어로 이야기할지 정해요.", icon: UserRound, items: [
+    {id:"responseStyle",label:"기본 말투",description:"대화에서 사용할 기본 분위기예요.",kind:"select",options:["편안하게","담백하게","친근하게","전문적으로","차분하게"],defaultValue:"편안하게"},
+    {id:"language",label:"답변 언어",description:"기본으로 사용할 언어예요.",kind:"select",options:["한국어","English","입력한 언어에 맞추기"],defaultValue:"한국어"},
+    {id:"autoDetectLanguage",label:"입력 언어 따라가기",description:"질문 언어가 바뀌면 답변 언어도 맞춰요.",defaultValue:true},
+    {id:"strictLanguage",label:"한국어 우선",description:"별도 요청이 없으면 한국어로 답해요.",defaultValue:true},
+    {id:"personalTone",label:"말투 이어가기",description:"현재 대화에서 정한 말투를 유지해요.",defaultValue:true},
+    {id:"explainJargon",label:"어려운 용어 풀어쓰기",description:"전문 용어가 나오면 쉬운 말로 덧붙여요.",defaultValue:true},
+    {id:"metricUnits",label:"미터법 사용",description:"길이와 무게 등은 미터법을 먼저 써요.",defaultValue:true},
+    {id:"dateContext",label:"날짜를 분명하게 쓰기",description:"오늘·내일처럼 헷갈릴 수 있는 날짜를 구체적으로 적어요.",defaultValue:true},
   ]},
-  { title: "대화 경험", description: "채팅 화면과 대화 동작을 설정합니다.", items: [
-    {id:"enterToSend",label:"Enter로 전송",description:"Enter 전송, Shift+Enter 줄바꿈 동작을 사용합니다.",defaultValue:true},
-    {id:"smoothScroll",label:"새 메시지 자동 스크롤",description:"새 답변이 오면 마지막 메시지로 이동합니다.",defaultValue:true},
-    {id:"compactMessages",label:"간결한 메시지 간격",description:"메시지 사이 여백을 줄입니다.",defaultValue:false},
-    {id:"markdown",label:"Markdown 렌더링",description:"제목, 목록, 표, 인용문을 서식으로 표시합니다.",defaultValue:true},
-    {id:"codeHighlight",label:"코드 구문 강조",description:"코드 블록의 언어별 색상 강조를 사용합니다.",defaultValue:true},
-    {id:"codeCopy",label:"코드 복사 버튼",description:"코드 블록에 복사 버튼을 표시합니다.",defaultValue:true},
-    {id:"confirmDelete",label:"대화 삭제 확인",description:"대화 삭제 전 확인 절차를 표시합니다.",defaultValue:true},
-    {id:"timestamps",label:"메시지 시간 표시",description:"각 메시지의 전송 시간을 표시합니다.",defaultValue:false},
+  { id: "reasoning", title: "생각과 풀이", description: "문제를 푸는 방식과 설명에 표시할 내용을 정해요.", icon: Sparkles, items: [
+    {id:"reasoning",label:"추론 요약 보기",description:"답변에 핵심 접근 방식과 확인 근거를 요약해요.",defaultValue:false},
+    {id:"showAssumptions",label:"전제 조건 표시",description:"답변이 어떤 조건을 바탕으로 하는지 알려줘요.",defaultValue:true},
+    {id:"showAlternatives",label:"다른 방법도 보기",description:"선택지가 있으면 장단점을 함께 비교해요.",defaultValue:true},
+    {id:"verifyCalculations",label:"계산 다시 확인",description:"수치와 단위가 맞는지 확인하도록 요청해요.",defaultValue:true},
+    {id:"debugMode",label:"오류 원인 자세히 보기",description:"문제가 생긴 이유와 해결 지점을 나눠 설명해요.",defaultValue:false},
   ]},
-  { title: "개인화", description: "응답의 개인화 방식과 기억 관련 동작입니다.", items: [
-    {id:"personalTone",label:"개인화된 말투",description:"대화 맥락에 맞는 말투를 사용합니다.",defaultValue:true},
-    {id:"rememberPreferences",label:"응답 선호도 반영",description:"이 설정 페이지에서 선택한 응답 방식을 반영합니다.",defaultValue:true},
-    {id:"explainJargon",label:"전문 용어 풀이",description:"어려운 용어를 처음 등장할 때 설명합니다.",defaultValue:true},
-    {id:"examples",label:"예시 포함",description:"이해에 도움이 될 때 예시를 덧붙입니다.",defaultValue:true},
-    {id:"summaries",label:"긴 답변 요약",description:"긴 답변의 핵심을 마지막에 정리합니다.",defaultValue:false},
-    {id:"dateContext",label:"날짜 맥락 표시",description:"상대 날짜 표현이 혼동될 때 기준 날짜를 명확히 합니다.",defaultValue:true},
-    {id:"sourcePriority",label:"근거 우선 답변",description:"가능한 경우 근거와 확인 가능한 출처를 우선합니다.",defaultValue:true},
-    {id:"metricUnits",label:"미터법 우선",description:"단위가 필요한 경우 미터법을 우선합니다.",defaultValue:true},
+  { id: "search", title: "검색과 출처", description: "최신 정보를 찾고 근거를 표시하는 방식이에요.", icon: Globe2, items: [
+    {id:"webSearch",label:"웹에서 최신 정보 찾기",description:"최신·실시간 정보가 필요한 질문이면 웹 검색을 사용해요.",defaultValue:true},
+    {id:"citeSources",label:"답변 중간에 출처 표시",description:"검색한 정보가 나온 문장 가까이에 출처 번호를 붙여요.",defaultValue:true},
+    {id:"sourcePanel",label:"답변 아래 출처 모아보기",description:"답변 끝에 전체 출처를 여는 패널을 보여줘요.",defaultValue:true},
+    {id:"sourcePriority",label:"원문과 공식 자료 우선",description:"가능하면 공식 문서와 원문을 먼저 찾아요.",defaultValue:true},
+    {id:"searchFreshness",label:"최근 자료 우선",description:"검색 결과에서 최근에 갱신된 자료를 우선해요.",defaultValue:true},
   ]},
-  { title: "코딩", description: "개발 및 코드 응답 설정입니다.", items: [
-    {id:"codeLanguage",label:"기본 코드 언어",description:"코드 예제에서 우선 사용할 언어입니다.",kind:"select",options:["자동 감지","TypeScript","JavaScript","Python","SQL","Java","C#"],defaultValue:"자동 감지"},
-    {id:"codeComments",label:"코드 주석 포함",description:"복잡한 코드에 핵심 주석을 포함합니다.",defaultValue:true},
-    {id:"codeTypes",label:"타입 안정성 우선",description:"가능하면 명시적인 타입과 검증을 사용합니다.",defaultValue:true},
-    {id:"secureCode",label:"보안 관점 검토",description:"코드 답변에서 흔한 보안 문제를 점검합니다.",defaultValue:true},
-    {id:"performance",label:"성능 고려",description:"시간·메모리 효율을 함께 고려합니다.",defaultValue:true},
-    {id:"tests",label:"테스트 예제 포함",description:"적절한 경우 테스트 코드나 검증 절차를 포함합니다.",defaultValue:false},
-    {id:"explainErrors",label:"오류 메시지 풀이",description:"오류 문구가 의미하는 바를 설명합니다.",defaultValue:true},
-    {id:"diffFormat",label:"변경점 중심 답변",description:"수정 요청에서 변경된 부분을 분명히 구분합니다.",defaultValue:false},
+  { id: "coding", title: "코딩", description: "코드 작성과 오류 해결에 관한 설정이에요.", icon: Code2, items: [
+    {id:"codeLanguage",label:"기본 코드 언어",description:"예제 코드에서 먼저 사용할 언어예요.",kind:"select",options:["자동으로 선택","TypeScript","JavaScript","Python","SQL","Java","C#","C++"],defaultValue:"자동으로 선택"},
+    {id:"codeComments",label:"코드 주석 넣기",description:"필요한 부분에 동작을 설명하는 주석을 넣어요.",defaultValue:true},
+    {id:"codeTypes",label:"타입과 입력값 확인",description:"가능하면 타입과 입력값 검증을 분명하게 작성해요.",defaultValue:true},
+    {id:"secureCode",label:"보안도 함께 확인",description:"코드에서 흔한 보안 문제를 살펴봐요.",defaultValue:true},
+    {id:"performance",label:"속도와 메모리 고려",description:"성능에 영향을 주는 부분도 살펴봐요.",defaultValue:true},
+    {id:"tests",label:"테스트 코드 포함",description:"적절한 경우 실행해 볼 테스트를 함께 작성해요.",defaultValue:false},
+    {id:"explainErrors",label:"오류 메시지 설명",description:"오류 문구가 뜻하는 바를 풀어서 알려줘요.",defaultValue:true},
+    {id:"diffFormat",label:"바뀐 부분 위주로 보기",description:"수정할 때 변경된 부분을 중심으로 보여줘요.",defaultValue:false},
   ]},
-  { title: "파일 및 도구", description: "첨부 파일과 도구 사용 방식입니다.", items: [
-    {id:"fileNames",label:"파일명 표시",description:"첨부 파일의 이름을 대화에 표시합니다.",defaultValue:true},
-    {id:"ocrLanguage",label:"OCR 언어",description:"이미지 문자 인식에 사용할 기본 언어입니다.",kind:"select",options:["한국어 + 영어","한국어","영어"],defaultValue:"한국어 + 영어"},
-    {id:"fileContext",label:"첨부 내용 맥락 반영",description:"추출된 파일 텍스트를 질문과 함께 전달합니다.",defaultValue:true},
-    {id:"citeFiles",label:"파일 근거 표시",description:"파일 내용에 근거한 답변임을 구분합니다.",defaultValue:true},
-    {id:"summarizeFiles",label:"긴 파일 우선 요약",description:"긴 파일은 핵심을 먼저 정리합니다.",defaultValue:true},
-    {id:"toolStatus",label:"도구 진행 상태",description:"도구를 사용하는 경우 진행 상황을 표시합니다.",defaultValue:true},
+  { id: "files", title: "파일과 자료", description: "올린 파일을 읽고 답변에 활용하는 방법이에요.", icon: FileText, items: [
+    {id:"fileNames",label:"파일 이름 표시",description:"대화에서 첨부한 파일 이름을 보여줘요.",defaultValue:true},
+    {id:"ocrLanguage",label:"이미지 글자 읽기 언어",description:"이미지에서 글자를 읽을 때 사용할 언어예요.",kind:"select",options:["한국어 + 영어","한국어","영어"],defaultValue:"한국어 + 영어"},
+    {id:"fileContext",label:"파일 내용 참고",description:"파일에서 읽은 내용을 질문과 함께 참고해요.",defaultValue:true},
+    {id:"citeFiles",label:"파일 근거 구분",description:"파일에서 가져온 내용인지 알 수 있게 표시해요.",defaultValue:true},
+    {id:"summarizeFiles",label:"긴 파일 먼저 요약",description:"내용이 긴 파일은 핵심부터 정리해요.",defaultValue:true},
+    {id:"toolStatus",label:"작업 상태 표시",description:"파일을 읽거나 도구를 쓰는 동안 상태를 알려줘요.",defaultValue:true},
   ]},
-  { title: "접근성 및 표시", description: "화면 표시와 읽기 편의 설정입니다.", items: [
-    {id:"theme",label:"테마",description:"채팅 화면 테마를 선택합니다.",kind:"select",options:["다크","라이트","시스템"],defaultValue:"다크"},
-    {id:"fontSize",label:"글자 크기",description:"채팅 본문 글자 크기입니다.",kind:"select",options:["작게","보통","크게"],defaultValue:"보통"},
-    {id:"reduceMotion",label:"애니메이션 줄이기",description:"불필요한 움직임을 줄입니다.",defaultValue:false},
-    {id:"highContrast",label:"대비 강화",description:"텍스트와 배경의 대비를 높입니다.",defaultValue:false},
-    {id:"wideTables",label:"표 가로 스크롤",description:"넓은 표를 화면 안에서 가로 스크롤합니다.",defaultValue:true},
-    {id:"linkNewTab",label:"외부 링크 새 탭",description:"외부 링크를 새 탭에서 엽니다.",defaultValue:true},
+  { id: "screen", title: "화면", description: "채팅 화면과 읽기 편의 설정이에요.", icon: Monitor, items: [
+    {id:"theme",label:"화면 테마",description:"앱의 밝고 어두운 화면을 선택해요.",kind:"select",options:["다크","라이트","시스템 설정 따르기"],defaultValue:"다크"},
+    {id:"fontSize",label:"글자 크기",description:"대화 본문 글자 크기예요.",kind:"select",options:["작게","보통","크게"],defaultValue:"보통"},
+    {id:"reduceMotion",label:"움직임 줄이기",description:"화면 애니메이션을 줄여요.",defaultValue:false},
+    {id:"highContrast",label:"글자 대비 높이기",description:"글자와 배경의 차이를 더 크게 해요.",defaultValue:false},
+    {id:"wideTables",label:"넓은 표 좌우로 보기",description:"표가 화면보다 넓으면 가로로 이동해 볼 수 있어요.",defaultValue:true},
+    {id:"linkNewTab",label:"외부 링크 새 탭에서 열기",description:"외부 사이트를 새 탭으로 열어요.",defaultValue:true},
+    {id:"smoothScroll",label:"새 답변으로 이동",description:"새 답변이 오면 마지막 메시지로 이동해요.",defaultValue:true},
+    {id:"compactMessages",label:"메시지 간격 줄이기",description:"대화 사이 여백을 조금 줄여요.",defaultValue:false},
   ]},
-  { title: "개인정보 및 기록", description: "대화 저장과 개인정보 관련 동작입니다.", items: [
-    {id:"saveHistory",label:"대화 기록 저장",description:"로그인 상태에서 대화 기록을 저장합니다.",defaultValue:true},
-    {id:"shareTraining",label:"학습 데이터 공유",description:"현재 Aura는 이 설정으로 학습 데이터 공유를 제어하지 않습니다.",defaultValue:false},
-    {id:"clearDraft",label:"전송 후 입력창 비우기",description:"메시지를 전송한 뒤 입력창을 비웁니다.",defaultValue:true},
-    {id:"maskSecrets",label:"민감 정보 주의",description:"답변에서 비밀번호와 토큰 등 비밀값 노출을 피합니다.",defaultValue:true},
-    {id:"privacyReminder",label:"개인정보 안내",description:"민감한 정보 입력을 피하도록 안내합니다.",defaultValue:false},
-    {id:"localPreferences",label:"이 기기에 설정 저장",description:"설정은 현재 브라우저의 로컬 저장소에 보관됩니다.",defaultValue:true},
+  { id: "privacy", title: "기록과 개인정보", description: "대화 기록과 이 기기에 저장하는 설정이에요.", icon: Shield, items: [
+    {id:"saveHistory",label:"대화 기록 저장",description:"로그인한 경우 대화를 계정에 저장해요.",defaultValue:true},
+    {id:"shareTraining",label:"학습 데이터 공유",description:"현재 Aura는 이 항목으로 학습 데이터 공유를 제어하지 않아요.",defaultValue:false},
+    {id:"clearDraft",label:"전송 후 입력창 비우기",description:"메시지를 보낸 뒤 입력창을 비워요.",defaultValue:true},
+    {id:"maskSecrets",label:"비밀 정보 보호",description:"비밀번호와 토큰 등은 답변에 드러내지 않도록 해요.",defaultValue:true},
+    {id:"privacyReminder",label:"개인정보 안내",description:"민감한 정보를 입력하지 않도록 안내해요.",defaultValue:false},
+    {id:"localPreferences",label:"이 기기에 설정 저장",description:"설정값을 현재 브라우저에 저장해요.",defaultValue:true},
+    {id:"confirmDelete",label:"대화 삭제 전 확인",description:"대화를 지우기 전에 한 번 더 확인해요.",defaultValue:true},
+    {id:"timestamps",label:"메시지 시간 표시",description:"각 메시지의 시간을 표시해요.",defaultValue:false},
   ]},
 ];
 
 const STORAGE_KEY = "aura.ai.preferences.v1";
+const INSTRUCTIONS_KEY = "aura.ai.custom-instructions.v1";
 const defaults = Object.fromEntries(groups.flatMap(group => group.items.map(item => [item.id, item.defaultValue ?? false]))) as Record<string, string | boolean>;
 
 export default function AiSettingsPanel() {
   const [values, setValues] = useState<Record<string, string | boolean>>(defaults);
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<string>("모델 및 응답");
+  const [selected, setSelected] = useState("answers");
+  const [instructions, setInstructions] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setValues({ ...defaults, ...(JSON.parse(saved) as Record<string, string | boolean>) });
+      const savedInstructions = localStorage.getItem(INSTRUCTIONS_KEY);
+      if (saved) {
+        const restored = { ...defaults, ...(JSON.parse(saved) as Record<string, string | boolean>) };
+        const styleAliases: Record<string, string> = { "균형": "편안하게", "친근함": "친근하게", "전문적": "전문적으로", "간결함": "담백하게", "학술적": "전문적으로" };
+        const lengthAliases: Record<string, string> = { "매우 자세히": "아주 자세히" };
+        const languageAliases: Record<string, string> = { "사용자 언어 자동 감지": "입력한 언어에 맞추기" };
+        const themeAliases: Record<string, string> = { "시스템": "시스템 설정 따르기" };
+        if (typeof restored.responseStyle === "string") restored.responseStyle = styleAliases[restored.responseStyle] ?? restored.responseStyle;
+        if (typeof restored.responseLength === "string") restored.responseLength = lengthAliases[restored.responseLength] ?? restored.responseLength;
+        if (typeof restored.language === "string") restored.language = languageAliases[restored.language] ?? restored.language;
+        if (typeof restored.theme === "string") restored.theme = themeAliases[restored.theme] ?? restored.theme;
+        if (restored.codeLanguage === "자동 감지") restored.codeLanguage = "자동으로 선택";
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setValues(restored);
+      }
+      if (savedInstructions) setInstructions(savedInstructions);
     } catch { /* use defaults */ }
     setReady(true);
   }, []);
-  const update = (id: string, value: string | boolean) => {
-    setValues(current => {
-      const next = { ...current, [id]: value };
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* storage may be disabled */ }
-      return next;
-    });
-  };
-  const filtered = useMemo(() => groups.map(group => ({...group, items: group.items.filter(item => (item.label + " " + item.description).toLowerCase().includes(query.toLowerCase()))})).filter(group => group.items.length), [query]);
+  const update = (id: string, value: string | boolean) => setValues(current => {
+    const next = { ...current, [id]: value };
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* storage may be disabled */ }
+    return next;
+  });
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (term) return groups.map(group => ({...group, items: group.items.filter(item => (item.label + " " + item.description).toLowerCase().includes(term))})).filter(group => group.items.length);
+    return groups.filter(group => group.id === selected);
+  }, [query, selected]);
   const count = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const saveInstructions = (value: string) => {
+    setInstructions(value);
+    try { localStorage.setItem(INSTRUCTIONS_KEY, value.slice(0, 1000)); } catch { /* storage may be disabled */ }
+  };
   return <section className="settings-section ai-settings-section" id="ai-preferences">
-    <div className="settings-section-heading"><div className="settings-section-icon"><Brain size={18}/></div><div><h2>AI 설정</h2><p>{count}개 세부 설정 · ChatGPT, Gemini, Claude에서 익숙한 응답 제어 기능을 참고한 개인화 옵션입니다.</p></div></div>
-    <div className="ai-settings-toolbar"><div className="ai-settings-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="설정 검색"/></div><button type="button" className="secondary-settings-button" onClick={()=>{setValues(defaults);try{localStorage.setItem(STORAGE_KEY,JSON.stringify(defaults));}catch{}}}><RotateCcw size={14}/> 기본값</button></div>
-    <div className="ai-settings-summary"><SlidersHorizontal size={15}/><span>{count}개 설정</span><span>브라우저에 자동 저장</span><span>{ready ? "저장 준비 완료" : "설정 불러오는 중"}</span></div>
-    {filtered.map(group=><div className="ai-settings-group" key={group.title}>
-      <button type="button" className="ai-settings-group-head" onClick={()=>setExpanded(current=>current===group.title?"":group.title)} aria-expanded={expanded===group.title}><span><strong>{group.title}</strong><small>{group.description}</small></span><ChevronDown size={17} className={expanded===group.title?"expanded":""}/></button>
-      {expanded===group.title && <div className="ai-settings-list">{group.items.map(item=><div className="ai-setting-row" key={item.id}><span className="ai-setting-copy"><strong>{item.label}</strong><small>{item.description}</small></span>{item.kind==="select" ? <select value={String(values[item.id] ?? item.defaultValue)} onChange={event=>update(item.id,event.target.value)}>{item.options?.map(option=><option key={option}>{option}</option>)}</select> : <button type="button" role="switch" aria-checked={Boolean(values[item.id])} className={"ai-switch "+(values[item.id]?"on":"")} onClick={()=>update(item.id,!values[item.id])}><span/></button>}</div>)}</div>}
-    </div>)}
+    <div className="settings-section-heading"><div className="settings-section-icon"><SlidersHorizontal size={18}/></div><div><h2>AI 설정</h2><p>{count}개 설정을 원하는 항목별로 나눠 관리할 수 있어요.</p></div></div>
+    <section className="aura-instructions">
+      <div className="aura-instructions-heading"><BookOpen size={17}/><div><strong>나만의 지침</strong><small>Aura가 답할 때 계속 지켰으면 하는 내용을 적어 주세요.</small></div></div>
+      <textarea value={instructions} onChange={event=>saveInstructions(event.target.value)} maxLength={1000} rows={5} placeholder={"예: 답변은 한국어로 작성해 줘.\n코드는 TypeScript를 우선 사용하고, 바뀐 파일과 이유를 알려줘.\n확실하지 않은 내용은 추측하지 말고 구분해 줘."}/>
+      <div className="aura-instructions-footer"><span>최대 1,000자 · 이 브라우저에 자동 저장</span><span>{instructions.length}/1000</span></div>
+    </section>
+    <div className="ai-settings-toolbar"><div className="ai-settings-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="설정 이름 검색"/></div><button type="button" className="secondary-settings-button" onClick={()=>{setValues(defaults);saveInstructions("");try{localStorage.setItem(STORAGE_KEY,JSON.stringify(defaults));}catch{}}}><RotateCcw size={14}/> 처음 설정으로</button></div>
+    <div className="ai-settings-summary"><SlidersHorizontal size={15}/><span>{count}개 항목</span><span>{ready ? "자동 저장 중" : "설정 불러오는 중"}</span></div>
+    {!query.trim() && <nav className="ai-category-grid" aria-label="설정 카테고리">{groups.map(group=>{const Icon=group.icon;return <button type="button" key={group.id} className={selected===group.id?"active":""} onClick={()=>setSelected(group.id)}><Icon size={17}/><span>{group.title}</span><small>{group.items.length}</small></button>;})}</nav>}
+    {filtered.map(group=><div className="ai-settings-group" key={group.id}><div className="ai-settings-group-head static"><span><strong>{group.title}</strong><small>{group.description}</small></span></div><div className="ai-settings-list">{group.items.map(item=><div className="ai-setting-row" key={item.id}><span className="ai-setting-copy"><strong>{item.label}</strong><small>{item.description}</small></span>{item.kind==="select"?<select value={String(values[item.id]??item.defaultValue)} onChange={event=>update(item.id,event.target.value)}>{item.options?.map(option=><option key={option}>{option}</option>)}</select>:<button type="button" role="switch" aria-checked={Boolean(values[item.id])} className={"ai-switch "+(values[item.id]?"on":"")} onClick={()=>update(item.id,!values[item.id])}><span/></button>}</div>)}</div></div>)}
+    {query.trim() && filtered.length===0 && <p className="ai-settings-empty">검색한 설정이 없어요.</p>}
   </section>;
 }
