@@ -176,3 +176,11 @@ Do not delete Kaggle training-data, Kaggle latest-output, runtime-private creden
 - The public Aura health endpoint now reports status=ok and model=aura-local-qwen2.5-3b.
 - A public model-completion smoke test returned HTTP 200 with a non-empty response.
 - The Kaggle training kernel is still RUNNING. The artifact-gated watcher remains active and will publish the fine-tuned adapter before pushing the new inference kernel.
+
+## Final guest-chat integration verification
+
+- Vercel runtime logs showed HTTP 422 from the inference gateway. The web route was sending presence_penalty and stream fields that the strict FastAPI/Kaggle request schemas did not accept.
+- Both unsupported fields were removed from the outbound request. Both gateways already return non-streaming responses.
+- The corrected web application was rebuilt and redeployed to production.
+- An unauthenticated POST to /api/chat then returned HTTP 200, a non-empty answer, and no persistence warning. This confirms the guest-chat path works without a login cookie.
+- Production /api/health reports status=ok with the local Qwen2.5 3B fallback.
