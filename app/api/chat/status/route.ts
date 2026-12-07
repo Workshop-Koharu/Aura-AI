@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sanitizeModelOutput } from "@/lib/chat/privacy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +43,8 @@ export async function GET(request: Request) {
         reasoningSummary = match[1].trim().slice(0, 6000);
         content = content.replace(match[0], "").replace(/^\s*###\s*답변\s*\n/i, "").trim();
       }
-      return json({ status: "completed", content, reasoningSummary });
+      const safe = sanitizeModelOutput(content);
+      return json({ status: "completed", content: safe.content, reasoningSummary: safe.blocked ? "" : reasoningSummary, privacyBlocked: safe.blocked });
     }
     if (result.status === "error") return json({ status: "error", error: result.error || "AI 답변을 생성하지 못했어요." });
     return json({ status: result.status === "running" ? "running" : "queued" });

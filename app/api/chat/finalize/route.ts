@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sanitizeModelOutput } from "@/lib/chat/privacy";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -14,7 +15,8 @@ export async function POST(request: Request) {
   try { body = await request.json() as Record<string, unknown>; }
   catch { return json({ error: "요청 형식이 올바르지 않습니다." }, 400); }
   const userMessage = typeof body.userMessage === "string" ? body.userMessage.slice(0, 6000) : "";
-  const content = typeof body.content === "string" ? body.content.slice(0, 24000) : "";
+  const rawContent = typeof body.content === "string" ? body.content.slice(0, 24000) : "";
+  const content = sanitizeModelOutput(rawContent).content;
   const conversationIdValue = typeof body.conversationId === "string" ? body.conversationId : "";
   const sources = Array.isArray(body.sources) ? body.sources.slice(0, 5) : [];
   if (body.saveHistory === false) return json({ conversationId: null, persistenceWarning: false });
