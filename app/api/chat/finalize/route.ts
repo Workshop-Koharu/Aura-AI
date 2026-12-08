@@ -32,13 +32,13 @@ export async function POST(request: Request) {
       if (!data) return json({ error: "대화를 찾을 수 없습니다." }, 404);
     } else {
       const { data, error } = await supabase.from("conversations").insert({
-        user_id: auth.user.id, title: "새 대화", model: "aura-korean-1.7b"
+        user_id: auth.user.id, title: "새 대화", model: "aura-workers-ai"
       }).select("id").single();
       if (error || !data) throw error ?? new Error("conversation_create_failed");
       conversationId = data.id;
     }
     const sourceComment = sources.length
-      ? "\\n\\n<!--AURA_SOURCES:" + Buffer.from(JSON.stringify(sources), "utf8").toString("base64") + "-->"
+      ? "\n\n<!--AURA_SOURCES:" + Buffer.from(JSON.stringify(sources), "utf8").toString("base64") + "-->"
       : "";
     const { error: insertError } = await supabase.from("messages").insert([
       { conversation_id: conversationId, user_id: auth.user.id, role: "user", content: userMessage },

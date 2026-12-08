@@ -39,13 +39,16 @@ function newMessage(role: ChatMessage["role"], content: string): ChatMessage {
   return { id: crypto.randomUUID(), role, content, created_at: new Date().toISOString() };
 }
 function restoreMessageSources(message: ChatMessage): ChatMessage {
-  const match = /\\n<!--AURA_SOURCES:([A-Za-z0-9+/=]+)-->\\s*$/.exec(message.content);
+  const match = /<!--AURA_SOURCES:([A-Za-z0-9+/=]+)-->\s*$/.exec(message.content);
   if (!match) return message;
   try {
     const bytes = Uint8Array.from(atob(match[1]), character => character.charCodeAt(0));
     const sources = JSON.parse(new TextDecoder().decode(bytes)) as NonNullable<ChatMessage["sources"]>;
-    return { ...message, content: message.content.slice(0, match.index), sources };
-  } catch { return message; }
+    const content = message.content.slice(0, match.index).replace(/(?:\\n|\r?\n)+$/g, "").trimEnd();
+    return { ...message, content, sources };
+  } catch {
+    return { ...message, content: message.content.replace(/(?:\\n|\r?\n)*<!--AURA_SOURCES:[A-Za-z0-9+/=]+-->\s*$/, "").trimEnd() };
+  }
 }
 function CodePre({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
@@ -69,6 +72,7 @@ export default function ChatApp({ user }: Props) {
   const [dragging, setDragging] = useState(false);
   const [reasoningMode, setReasoningMode] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
+  const [modesLoaded, setModesLoaded] = useState(false);
   const [uiPreferences, setUiPreferences] = useState<Record<string, string | boolean>>({});
   const [sourcePanel, setSourcePanel] = useState<{ sources: NonNullable<ChatMessage["sources"]>; selectedId?: number } | null>(null);
   const [reasoningPanel, setReasoningPanel] = useState<string | null>(null);
@@ -98,6 +102,19 @@ export default function ChatApp({ user }: Props) {
       document.documentElement.style.colorScheme = theme === "light" ? "light" : "dark";
     } catch { /* use default appearance */ }
   }, []);
+  useEffect(() => {
+    try {
+      const savedModes = JSON.parse(localStorage.getItem("aura.ai.modes.v1") || "{}") as Record<string, unknown>;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setReasoningMode(savedModes.reasoningMode === true);
+      setWebSearch(savedModes.webSearch === true);
+    } catch { /* keep defaults */ }
+    setModesLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (modesLoaded) localStorage.setItem("aura.ai.modes.v1", JSON.stringify({ reasoningMode, webSearch }));
+  }, [modesLoaded, reasoningMode, webSearch]);
+
   useEffect(() => {
     if (uiPreferences.smoothScroll !== false) bottomRef.current?.scrollIntoView({ behavior: uiPreferences.reduceMotion === true ? "auto" : "smooth", block: "end" });
   }, [messages, loading, uiPreferences]);
@@ -175,6 +192,7 @@ export default function ChatApp({ user }: Props) {
       return;
     }
     const submittedMessage = newMessage("user", content);
+    submittedMessage.imagePreviews = imageInputs.map(image => "data:image/jpeg;base64," + image.data);
     const nextMessages = [...messages, submittedMessage];
     let contextBudget = 6000;
     const compactMessages: Array<{ role: ChatMessage["role"]; content: string }> = [];
@@ -282,7 +300,7 @@ export default function ChatApp({ user }: Props) {
         <header className="chat-topbar"><div className="topbar-left">{!sidebarOpen && <button className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="사이드바 열기"><PanelLeftOpen size={18}/></button>}<span className="model-name"><span className="status-dot"/> Aura <span className="model-version">한국어 AI</span></span></div><div className="topbar-right">{reasoningMode && <span className="reasoning-active"><Brain size={14}/> 추론 요약 켜짐</span>}{webSearch && <span className="reasoning-active"><Globe2 size={14}/> 웹 검색 켜짐</span>}{!user && <Link className="topbar-login" href="/login">로그인 <LogIn size={15}/></Link>}</div></header>
         <div className={`conversation-scroll ${dragging ? "drop-active" : ""}`} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }} onDrop={onDrop}>
           {dragging && <div className="drop-overlay"><UploadCloud size={30}/><strong>파일을 여기에 놓으세요</strong><span>이미지, 텍스트, 코드 파일</span></div>}
-          {messages.length === 0 ? <div className="welcome"><div className="welcome-mark"><Image src="/aura-mark.png" alt="" width={54} height={54} priority/></div><span className="eyebrow">A NEW KIND OF CONVERSATION</span><h1>무엇이든 물어보세요.</h1><p>Aura가 생각을 정리하고, 배우고, 만드는 일을 함께할게요.</p><div className="prompt-grid">{[["아이디어 정리","새 프로젝트 아이디어를 같이 구체화해 줘"],["코드 도움","복잡한 코드를 단계별로 설명해 줘"],["이미지·문서 분석","첨부한 이미지에서 글자를 읽고 내용을 정리해 줘"]].map(([title,prompt])=><button className="prompt-card" key={title} onClick={() => setInput(prompt)}><span>{title}</span><ArrowUp size={15}/><small>{prompt}</small></button>)}</div></div> : <div className="message-list">{messages.map(message=><article className={`message-row ${message.role}`} key={message.id}>{message.role === "assistant" && <div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div>}<div className="message-content">{message.role === "user" && <div className="message-role user-message-role">{user?.avatarUrl ? <Image src={user.avatarUrl} alt="" width={20} height={20} unoptimized className="user-message-avatar"/> : <span className="user-message-avatar user-message-initial">{(user?.nickname || "나").slice(0,1).toUpperCase()}</span>}<span>나</span></div>}<div className="message-text">{message.role === "assistant" ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ pre: ({children}) => <CodePre>{children}</CodePre>, a: ({href,children}) => href?.startsWith("#source-") && uiPreferences.sourcePanel !== false ? <button type="button" className="inline-citation" onClick={() => setSourcePanel({sources:message.sources ?? [],selectedId:Number(href.slice(8))})}>{children}</button> : <a href={href} target={uiPreferences.linkNewTab === false ? "_self" : "_blank"} rel="noreferrer">{children}</a> }}>{uiPreferences.citeSources === false ? message.content : message.content.replace(/\[출처\s*(\d+)\]/g,"$&(#source-$1)")}</ReactMarkdown> : message.content}</div>{uiPreferences.showMessageTime === true && message.created_at && <time className="message-timestamp">{new Date(message.created_at).toLocaleString("ko-KR")}</time>}{message.role === "assistant" && Boolean(message.reasoningSummary) && <div className="message-sources-footer reasoning-footer"><button type="button" onClick={()=>setReasoningPanel(message.reasoningSummary ?? "")}><Brain size={14}/><span>추론 내용</span><strong>전체 보기</strong><ExternalLink size={13}/></button></div>}{message.role === "assistant" && uiPreferences.sourcePanel !== false && Boolean(message.sources?.length) && <div className="message-sources-footer"><button type="button" onClick={()=>setSourcePanel({sources:message.sources ?? []})}><Globe2 size={14}/><span>출처 {message.sources?.length}개</span><strong>전체 출처 보기</strong><ExternalLink size={13}/></button></div>}</div></article>)}{loading && <div className="message-row assistant"><div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div><div className="thinking"><span/><span/><span/>{uiPreferences.toolStatus !== false && <small>{loadingMessage || "질문을 살펴보고 답변을 작성하고 있어요"}</small>}</div></div>}<div ref={bottomRef}/></div>}
+          {messages.length === 0 ? <div className="welcome"><div className="welcome-mark"><Image src="/aura-mark.png" alt="" width={54} height={54} priority/></div><span className="eyebrow">A NEW KIND OF CONVERSATION</span><h1>무엇이든 물어보세요.</h1><p>Aura가 생각을 정리하고, 배우고, 만드는 일을 함께할게요.</p><div className="prompt-grid">{[["아이디어 정리","새 프로젝트 아이디어를 같이 구체화해 줘"],["코드 도움","복잡한 코드를 단계별로 설명해 줘"],["이미지·문서 분석","첨부한 이미지에서 글자를 읽고 내용을 정리해 줘"]].map(([title,prompt])=><button className="prompt-card" key={title} onClick={() => setInput(prompt)}><span>{title}</span><ArrowUp size={15}/><small>{prompt}</small></button>)}</div></div> : <div className="message-list">{messages.map(message=><article className={`message-row ${message.role}`} key={message.id}>{message.role === "assistant" && <div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div>}<div className="message-content">{message.role === "user" && <div className="message-role user-message-role">{user?.avatarUrl ? <Image src={user.avatarUrl} alt="" width={20} height={20} unoptimized className="user-message-avatar"/> : <span className="user-message-avatar user-message-initial">{(user?.nickname || "나").slice(0,1).toUpperCase()}</span>}<span>나</span></div>}{message.role === "user" && Boolean(message.imagePreviews?.length) && <div className="user-image-previews">{message.imagePreviews?.map((src, index) => <Image key={index} src={src} alt={"첨부 이미지 " + (index + 1)} width={280} height={280} unoptimized/>)}</div>}<div className="message-text">{message.role === "assistant" ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ pre: ({children}) => <CodePre>{children}</CodePre>, a: ({href,children}) => href?.startsWith("#source-") && uiPreferences.sourcePanel !== false ? <button type="button" className="inline-citation" onClick={() => setSourcePanel({sources:message.sources ?? [],selectedId:Number(href.slice(8))})}>{children}</button> : <a href={href} target={uiPreferences.linkNewTab === false ? "_self" : "_blank"} rel="noreferrer">{children}</a> }}>{uiPreferences.citeSources === false ? message.content : message.content.replace(/\[출처\s*(\d+)\]/g,"$&(#source-$1)")}</ReactMarkdown> : message.content}</div>{uiPreferences.showMessageTime === true && message.created_at && <time className="message-timestamp">{new Date(message.created_at).toLocaleString("ko-KR")}</time>}{message.role === "assistant" && Boolean(message.reasoningSummary) && <div className="message-sources-footer reasoning-footer"><button type="button" onClick={()=>setReasoningPanel(message.reasoningSummary ?? "")}><Brain size={14}/><span>추론 내용</span><strong>전체 보기</strong><ExternalLink size={13}/></button></div>}{message.role === "assistant" && uiPreferences.sourcePanel !== false && Boolean(message.sources?.length) && <div className="message-sources-footer"><button type="button" onClick={()=>setSourcePanel({sources:message.sources ?? []})}><Globe2 size={14}/><span>출처 {message.sources?.length}개</span><strong>전체 출처 보기</strong><ExternalLink size={13}/></button></div>}</div></article>)}{loading && <div className="message-row assistant"><div className="assistant-avatar"><Image src="/aura-mark.png" alt="Aura" width={25} height={25}/></div><div className="thinking"><span/><span/><span/>{uiPreferences.toolStatus !== false && <small>{loadingMessage || "질문을 살펴보고 답변을 작성하고 있어요"}</small>}</div></div>}<div ref={bottomRef}/></div>}
         </div>
         <div className="composer-wrap">
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14}/></button></div>}

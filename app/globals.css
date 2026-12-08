@@ -420,3 +420,18 @@ html:has(.app-frame), body:has(.app-frame) { height: 100%; overflow: hidden; }
 .app-frame .message-text table { max-width: 100%; }
 
 .app-frame.aura-narrow-tables .message-text table { display: block; width: max-content; max-width: 100%; overflow-x: auto; }
+
+.user-image-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.user-image-previews img {
+  width: min(280px, 100%);
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 14px;
+}
