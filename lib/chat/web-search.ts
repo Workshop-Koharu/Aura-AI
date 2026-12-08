@@ -17,7 +17,7 @@ function cleanText(value: string) {
 
 const STOP_WORDS = new Set([
   "the","and","for","with","from","that","this","what","when","where","who","how","why","about","find","search","latest","please","tell","show","news",
-  "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","무엇","무엇인지","어떤","관련","정보","대해","대해서","현재","지금","최신","자료","내용","정리","해줘","해"
+  "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","누구야","누구인가","누구","무엇","무엇인지","어떤","관련","정보","이름","정확히","유지해서","멤버","멤버는","구성원","소속","공식","프로필","대해","대해서","현재","지금","최신","업데이트","자료","내용","정리","해줘","해"
 ]);
 const TERM_SYNONYMS: Record<string, string[]> = {
   windows:["윈도우","윈도우즈","마이크로소프트"], 윈도우:["windows","윈도우즈","microsoft"],
@@ -48,7 +48,8 @@ function relevance(query: string, source: WebSource) {
   const titleMatched = matches.filter(item => item.title).length;
   const coverage = matched / terms.length;
   const titleCoverage = titleMatched / terms.length;
-  const exactPhrase = query.trim().length > 3 && title.includes(query.trim().toLocaleLowerCase()) ? 0.2 : 0;
+  const phrase = terms.join(" ");
+  const exactPhrase = phrase.length > 3 && title.includes(phrase) ? 0.2 : 0;
   const noisePenalty = /(할인|특가|쿠폰|구매|쇼핑|가격비교|중고|광고)/i.test(source.title) ? 0.18 : 0;
   return Math.max(0, Math.min(1, coverage * 0.65 + titleCoverage * 0.35 + exactPhrase - noisePenalty));
 }
