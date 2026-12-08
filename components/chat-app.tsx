@@ -17,7 +17,7 @@ import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
 
 async function prepareImage(file: File): Promise<{ data: string; mimeType: string }> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -25,12 +25,12 @@ async function prepareImage(file: File): Promise<{ data: string; mimeType: strin
   if (!context) throw new Error("이미지를 준비하지 못했어요.");
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("이미지 변환 실패")), "image/jpeg", 0.66));
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("이미지 변환 실패")), "image/png"));
   if (blob.size > 650_000) throw new Error("이미지 용량을 줄인 뒤 다시 첨부해 주세요.");
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { data: btoa(binary), mimeType: "image/jpeg" };
+  return { data: btoa(binary), mimeType: "image/png" };
 }
 
 type Props = { user: { id: string; email: string | null; nickname: string; avatarUrl: string | null } | null };
@@ -192,7 +192,7 @@ export default function ChatApp({ user }: Props) {
       return;
     }
     const submittedMessage = newMessage("user", content);
-    submittedMessage.imagePreviews = imageInputs.map(image => "data:image/jpeg;base64," + image.data);
+    submittedMessage.imagePreviews = imageInputs.map(image => "data:image/png;base64," + image.data);
     const nextMessages = [...messages, submittedMessage];
     let contextBudget = 6000;
     const compactMessages: Array<{ role: ChatMessage["role"]; content: string }> = [];

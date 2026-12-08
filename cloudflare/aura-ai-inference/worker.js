@@ -27,7 +27,7 @@ const worker = {
         for (const image of imageItems) {
           const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
             task: "query",
-            image: "data:image/jpeg;base64," + image,
+            image: "data:image/png;base64," + image,
             question,
             reasoning: false,
             max_tokens: Math.min(700, Math.max(128, Number(body.max_tokens) || 512)),
