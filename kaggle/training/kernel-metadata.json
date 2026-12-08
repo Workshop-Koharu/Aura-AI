@@ -1,6 +1,6 @@
 {
-  "id": "koharu81/aura-ai-korean-sft-v1-qwen3-1-7b-qlora",
-  "title": "Aura AI Korean SFT v1 Qwen3 1.7B QLoRA",
+  "id": "koharu81/aura-ai-korean-sft-v2-mistral-7b-lora",
+  "title": "Aura AI Korean SFT v2 Mistral 7B LoRA",
   "code_file": "train.ipynb",
   "language": "python",
   "kernel_type": "notebook",

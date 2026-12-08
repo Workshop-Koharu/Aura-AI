@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { validateMessages } from "@/lib/chat/validation";
+import { sanitizeModelOutput } from "@/lib/chat/privacy";
 import { isRestrictedSearchQuery, searchWeb, shouldSearchWeb, type WebSource } from "@/lib/chat/web-search";
 
 export const runtime = "nodejs";
@@ -267,12 +268,11 @@ export async function POST(request: Request) {
 
   try {
     const completionEndpoint = endpointUrl(endpoint);
-    const jobsEndpoint = completionEndpoint.slice(0, -"/v1/chat/completions".length) + "/v1/chat/jobs";
-    const upstream = await fetch(jobsEndpoint, {
+    const upstream = await fetch(completionEndpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
       body: JSON.stringify({
-        model: imagePayloads.length ? "aura-vision-qwen3.5-2b" : "aura-korean-1.7b",
+        model: "aura-mistral-7b",
         messages: endpointMessages,
         max_tokens: imagePayloads.length ? 700 : (
           length === "짧게" ? 500 : length === "자세히" ? 1500 : length === "아주 자세히" ? 1750 : 1000
@@ -281,19 +281,30 @@ export async function POST(request: Request) {
         top_p: 0.85,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(25_000)
+      signal: AbortSignal.timeout(55_000)
     });
     if (!upstream.ok) {
       const message = upstream.status === 429
-        ? "AI 서버가 다른 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요."
-        : "AI 서버에 작업을 전달하지 못했어요. 연결 상태를 확인해 주세요.";
+        ? "Workers AI 무료 사용량 한도에 도달했어요. 사용량이 초기화된 뒤 다시 시도해 주세요."
+        : upstream.status === 401
+          ? "AI 서버 인증 설정을 확인해야 해요."
+          : "Workers AI에서 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
       return json({ error: message }, upstream.status === 429 ? 429 : 502);
     }
-    const payload = await upstream.json() as { jobId?: string };
-    if (!payload.jobId || !/^[0-9a-f]{32}$/i.test(payload.jobId)) {
-      return json({ error: "AI 서버에서 작업 번호를 받지 못했습니다." }, 502);
+    const payload = await upstream.json() as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+    };
+    const generated = payload.choices?.[0]?.message?.content;
+    if (typeof generated !== "string" || !generated.trim()) {
+      return json({ error: "Workers AI가 빈 답변을 반환했습니다." }, 502);
     }
-    return json({ jobId: payload.jobId, sources, webSearchAttempted: shouldRunSearch }, 202);
+    const safe = sanitizeModelOutput(generated);
+    return json({
+      content: safe.content,
+      sources,
+      webSearchAttempted: shouldRunSearch,
+      privacyBlocked: safe.blocked
+    }, 200);
   } catch (error) {
     const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     console.error("[chat] model job submission failed", timeout ? "timeout" : "connection_error");
