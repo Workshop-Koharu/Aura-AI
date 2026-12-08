@@ -296,6 +296,8 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(55_000)
     });
     if (!upstream.ok) {
+      const upstreamDetail = await upstream.text().catch(() => "unreadable upstream response");
+      console.error("[chat] Workers AI upstream error", upstream.status, upstreamDetail.slice(0, 500));
       const message = upstream.status === 429
         ? "Workers AI 무료 사용량 한도에 도달했어요. 사용량이 초기화된 뒤 다시 시도해 주세요."
         : upstream.status === 401
