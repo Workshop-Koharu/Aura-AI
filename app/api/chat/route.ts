@@ -286,6 +286,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: "aura-mistral-7b",
         messages: endpointMessages,
+        images: imagePayloads,
         max_tokens: imagePayloads.length ? 640 : (
           length === "짧게" ? 256 : length === "자세히" ? 768 : length === "아주 자세히" ? 900 : 512
         ),
@@ -306,8 +307,10 @@ export async function POST(request: Request) {
       return json({ error: message }, upstream.status === 429 ? 429 : 502);
     }
     const payload = await upstream.json() as {
+      model?: string;
       choices?: Array<{ message?: { content?: unknown } }>;
     };
+    console.info("[chat] inference route", payload.model || "unknown", "imageCount", imagePayloads.length);
     const generated = payload.choices?.[0]?.message?.content;
     if (typeof generated !== "string" || !generated.trim()) {
       return json({ error: "Workers AI가 빈 답변을 반환했습니다." }, 502);
