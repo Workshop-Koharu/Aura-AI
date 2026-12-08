@@ -23,12 +23,15 @@ const TERM_SYNONYMS: Record<string, string[]> = {
   windows:["윈도우","윈도우즈","마이크로소프트"], 윈도우:["windows","윈도우즈","microsoft"],
   microsoft:["마이크로소프트"], iphone:["아이폰","애플"], 아이폰:["iphone","애플"],
   google:["구글"], 구글:["google"], chatgpt:["챗지피티"], 챗지피티:["chatgpt"],
-  "싸이코드":["싸이 코드","psycode"], "네네코 마시로":["neneko mashiro","네네코마시로"]
+  "싸이코드":["싸이 코드","psycode"], "네네코 마시로":["neneko mashiro","네네코마시로"], "네네코":["neneko"], "마시로":["mashiro"]
 };
 function queryTerms(query: string) {
   const tokens = query.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\uac00-\ud7a3]{2,}/g) ?? [];
   const filtered = tokens
-    .map(term => term.replace(/(에서|으로|은|는|이|가|을|를|의|에|로|와|과)$/u, ""))
+    .map(term => {
+      const suffix = /(에서|으로|은|는|이|가|을|를|의|에|로|와|과)$/u.exec(term)?.[0] ?? "";
+      return suffix && term.length > suffix.length + 2 ? term.slice(0, -suffix.length) : term;
+    })
     .filter(term => term.length >= 2 && !STOP_WORDS.has(term));
   return Array.from(new Set(filtered)).slice(0, 12);
 }
