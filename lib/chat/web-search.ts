@@ -20,13 +20,26 @@ function cleanText(value: string) {
 const STOP_WORDS = new Set([
   "the", "and", "for", "with", "from", "that", "this", "what", "when", "where", "who",
   "how", "why", "about", "find", "search", "latest", "please", "tell", "show", "news",
-  "좀", "찾아", "찾아줘", "검색", "알려줘", "알려", "뭐야", "무엇", "어떤", "관련", "정보",
+  "좀", "찾아", "찾아줘", "검색", "알려줘", "알려", "뭐야", "무엇", "무엇인지", "어떤", "관련", "정보",
   "대해", "대해서", "현재", "지금", "최신", "자료", "내용", "정리", "해줘", "해"
 ]);
+const TERM_SYNONYMS: Record<string, string[]> = {
+  windows: ["윈도우", "윈도우즈", "마이크로소프트"],
+  윈도우: ["windows", "윈도우즈", "microsoft"],
+  microsoft: ["마이크로소프트"],
+  iphone: ["아이폰", "애플"],
+  아이폰: ["iphone", "애플"],
+  google: ["구글"],
+  구글: ["google"],
+  chatgpt: ["챗지피티"],
+  챗지피티: ["chatgpt"]
+};
 
 function queryTerms(query: string) {
-  return [...new Set((query.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\uac00-\ud7a3]{2,}/g) ?? [])
-    .filter(term => !STOP_WORDS.has(term)))].slice(0, 12);
+  const tokens = (query.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\uac00-\ud7a3]{2,}/g) ?? [])
+    .map(term => term.replace(/(에서|으로|은|는|이|가|을|를|의|에|로|와|과)$/u, ""))
+    .filter(term => term.length >= 2 && !STOP_WORDS.has(term));
+  return [...new Set(tokens)].slice(0, 12);
 }
 
 function relevance(query: string, source: WebSource) {
@@ -34,12 +47,13 @@ function relevance(query: string, source: WebSource) {
   if (!terms.length) return 0;
   const title = source.title.toLocaleLowerCase();
   const body = (source.snippet + " " + source.domain).toLocaleLowerCase();
-  const titleMatches = terms.filter(term => title.includes(term));
-  const bodyMatches = terms.filter(term => body.includes(term));
+  const groups = terms.map(term => [term, ...(TERM_SYNONYMS[term] ?? [])]);
+  const titleMatches = groups.filter(group => group.some(term => title.includes(term)));
+  const bodyMatches = groups.filter(group => group.some(term => body.includes(term)));
   const matched = new Set([...titleMatches, ...bodyMatches]).size;
   const coverage = matched / terms.length;
   const titleCoverage = titleMatches.length / terms.length;
-  const exactPhrase = query.trim().length >= 3 && title.includes(query.trim().toLocaleLowerCase()) ? 0.3 : 0;
+  const exactPhrase = terms.length > 1 && terms.every(term => title.includes(term)) ? 0.25 : 0;
   return Math.min(1, coverage * 0.7 + titleCoverage * 0.3 + exactPhrase);
 }
 
@@ -69,9 +83,10 @@ function parseFeed(xml: string): WebSource[] {
 export async function searchWeb(query: string): Promise<WebSource[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!normalized) return [];
+  const searchQuery = queryTerms(normalized).join(" ") || normalized;
   const endpoints = [
-    "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(normalized),
-    "https://news.google.com/rss/search?q=" + encodeURIComponent(normalized) + "&hl=ko&gl=KR&ceid=KR:ko"
+    "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko",
+    "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(searchQuery)
   ];
   const candidates: WebSource[] = [];
   for (const url of endpoints) {

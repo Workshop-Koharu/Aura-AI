@@ -272,7 +272,7 @@ export async function POST(request: Request) {
         newline + "발행: " + (source.publishedAt ?? "날짜 미확인").slice(0, 40) +
         newline + "매체: " + source.domain.slice(0, 40)
       ).join(newline + newline)
-    : "";
+    : shouldRunSearch ? newline + newline + "[검색 결과 없음] 관련 검색 결과를 확보하지 못했습니다. 최신 정보인 것처럼 추측하지 말고, 검색이 실패했거나 자료가 부족하다고 분명히 밝히세요." : "";
   endpointMessages.unshift({
     role: "system",
     content: ("[Aura 응답 설정]" + newline + systemPrompt + reasoningInstruction + searchContext).slice(0, 10_000)
