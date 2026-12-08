@@ -274,8 +274,8 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: "aura-mistral-7b",
         messages: endpointMessages,
-        max_tokens: imagePayloads.length ? 700 : (
-          length === "짧게" ? 500 : length === "자세히" ? 1500 : length === "아주 자세히" ? 1750 : 1000
+        max_tokens: imagePayloads.length ? 384 : (
+          length === "짧게" ? 256 : length === "자세히" ? 768 : length === "아주 자세히" ? 900 : 512
         ),
         temperature: 0.35,
         top_p: 0.85,
