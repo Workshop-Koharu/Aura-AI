@@ -97,7 +97,7 @@ const worker = {
       const latestUserText = messages.filter(message => message.role === "user").slice(-1).map(message => message.content).join(" ");
       const explicitlyRequestsEnglish = /(영어로|영문으로|in english|translate into english)/i.test(latestUserText);
       if (/[가-힣]/.test(latestUserText) && !explicitlyRequestsEnglish && /[가-힣]/.test(content)) {
-        content = content.replace(/\n+\s*\((?=[A-Za-z])[\s\S]{15,}\)\s*$/, "").trim();
+        content = content.replace(/\s*\((?=[A-Za-z])[\s\S]{15,}\)\s*$/, "").trim();
       }
       if (/[가-힣]/.test(latestUserText) && !/[가-힣]/.test(content)) {
         try {

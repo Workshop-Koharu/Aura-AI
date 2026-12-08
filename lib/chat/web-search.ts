@@ -17,7 +17,7 @@ function cleanText(value: string) {
 
 const STOP_WORDS = new Set([
   "the","and","for","with","from","that","this","what","when","where","who","how","why","about","find","search","latest","please","tell","show","news",
-  "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","누구야","누구인가","누구","무엇","무엇인지","어떤","관련","정보","이름","정확히","유지해서","멤버","멤버는","구성원","소속","공식","프로필","대해","대해서","현재","지금","최신","업데이트","자료","내용","정리","해줘","해"
+  "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","누구야","누구인가","누구","무엇","무엇인지","어떤","관련","정보","이름","이름만","정확한","정확히","유지해서","멤버","멤버는","구성원","소속","공식","프로필","대해","대해서","현재","지금","최신","업데이트","자료","내용","정리","해줘","해"
 ]);
 const TERM_SYNONYMS: Record<string, string[]> = {
   windows:["윈도우","윈도우즈","마이크로소프트"], 윈도우:["windows","윈도우즈","microsoft"],
@@ -79,8 +79,10 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   if (!normalized) return [];
   const terms = queryTerms(normalized);
   const expandedTerms = [...new Set(terms.flatMap(term => [term, ...(TERM_SYNONYMS[term] ?? [])]))].slice(0, 16);
-  const rosterQuery = /멤버|구성원|lineup|roster/i.test(normalized) ? terms.join(" ") + " 멤버" : "";
-  const coreQuery = terms.join(" ");
+  const rosterIntent = /멤버|구성원|lineup|roster/i.test(normalized);
+  const entityTerms = terms.filter(term => !/(정확|이름|멤버|구성|명단|목록|프로필|누구|알려|검색|정보|설명|무엇|어떤)/i.test(term));
+  const coreQuery = (entityTerms.length ? entityTerms : terms).join(" ");
+  const rosterQuery = rosterIntent ? coreQuery + " 멤버" : "";
   const queries = [...new Set([normalized, rosterQuery, coreQuery, expandedTerms.join(" "), '"' + coreQuery + '"'])].filter(Boolean).slice(0, 5);
   const candidates: WebSource[] = [];
   const urls = queries.flatMap(searchQuery => [

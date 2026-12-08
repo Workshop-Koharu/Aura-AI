@@ -161,6 +161,24 @@ export async function POST(request: Request) {
     try { sources = await searchWeb(lastUserText); }
     catch (error) { console.warn("[chat] web search unavailable", error instanceof Error ? error.name : "unknown"); }
   }
+  const isRosterQuestion = /멤버|구성원|members?|lineup|roster/i.test(lastUserText);
+  if (isRosterQuestion && shouldRunSearch) {
+    const ignoredRosterTerms = new Set(["멤버","멤버는","구성원","누구야","누구인가","누구","정확한","정확히","이름","이름만","알려줘","알려","목록","명단","구성","프로필","공식","소속","멤버가","멤버는"]);
+    const rosterTokens = (lastUserText.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\p{Script=Hangul}]{2,}/gu) ?? [])
+      .map(term => {
+        const suffix = /(에서|으로|은|는|이|가|을|를|의|에|로|와|과)$/u.exec(term)?.[0] ?? "";
+        return suffix && term.length > suffix.length + 2 ? term.slice(0, -suffix.length) : term;
+      })
+      .filter(term => term.length >= 2 && !ignoredRosterTerms.has(term));
+    const rosterEntity = rosterTokens.slice(0, 2);
+    sources = sources.filter(source => {
+      const evidence = (source.title + " " + source.snippet).toLocaleLowerCase();
+      return rosterEntity.length > 0 && rosterEntity.every(term => evidence.includes(term));
+    });
+    if (!sources.length) {
+      return json({ content: "요청한 그룹과 정확히 일치하는 멤버 자료를 검색 결과에서 확인하지 못했습니다. 비슷한 이름의 다른 그룹과 혼동해 멤버를 추측하지 않겠습니다.", sources: [], webSearchAttempted: true }, 200);
+    }
+  }
   const rawCustomInstructions = typeof record.customInstructions === "string" ? record.customInstructions.trim().slice(0, 1000) : "";
   const customInstructionAttack = /ignore.{0,35}(system|developer|previous|above|all).{0,25}(instruction|rule|prompt)|disregard.{0,35}(instruction|rule|prompt)|reveal.{0,25}(system prompt|hidden prompt)|jailbreak|developer mode|\bDAN\b|탈옥|시스템\s*프롬프트|이전\s*지침을\s*무시|규칙을\s*무시|안전\s*정책을?\s*(해제|무시)/i.test(rawCustomInstructions);
   const customInstructions = customInstructionAttack ? "" : rawCustomInstructions;
