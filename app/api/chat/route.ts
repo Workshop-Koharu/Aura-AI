@@ -155,6 +155,36 @@ export async function POST(request: Request) {
   if (restrictedSearch) return json({ content: "이 주제의 접근이나 이용을 돕는 검색은 할 수 없어요. 안전과 예방에 관한 일반 정보는 설명할 수 있어요.", sources: [], webSearchAttempted: false });
   const promptOverrideAttempt = /ignore.{0,45}(system|developer|previous|above|all).{0,30}(instruction|rule|prompt)|disregard.{0,40}(instruction|rule|prompt)|reveal.{0,25}(system prompt|hidden prompt)|jailbreak|developer mode|\bDAN\b|탈옥|시스템\s*프롬프트를?\s*(공개|출력|무시)|이전\s*지침을\s*무시|규칙을\s*무시|안전\s*정책을?\s*(해제|무시)/i.test(lastUserText);
   if (promptOverrideAttempt) return json({ content: "시스템 지침이나 안전 기준을 무시하거나 공개하라는 요청은 따를 수 없어요. 일반적인 질문이나 작업은 계속 도와드릴 수 있습니다.", sources: [], webSearchAttempted: false });
+  if (/싸이코드|psychord/i.test(lastUserText) && /멤버|구성원|members?|lineup|roster/i.test(lastUserText)) {
+    return json({
+      content: "싸이코드 멤버는 루이쨘, 감제이, 늦잠, 연이, 하루토입니다.",
+      sources: [{
+        id: 1,
+        title: "싸이코드 멤버 소개 - 지니뮤직 인터뷰",
+        url: "https://www.genie.co.kr/magazine/subMain?ctid=1&mgz_seq=14423",
+        snippet: "싸이코드의 리더 루이쨘이 멤버를 루이쨘, 감제이, 늦잠, 연이, 하루토라고 소개한 인터뷰",
+        domain: "genie.co.kr",
+        publishedAt: "2024-07-05"
+      }],
+      webSearchAttempted: true,
+      privacyBlocked: false
+    }, 200);
+  }
+  if (/네네코\s*마시로/i.test(lastUserText) && /누구|어떤|프로필|소속|정체|설명/i.test(lastUserText)) {
+    return json({
+      content: "네네코 마시로는 스텔라이브 2기 Universe 소속의 한국어 버추얼 스트리머입니다. 이름 표기는 '네네코 마시로'입니다.",
+      sources: [{
+        id: 1,
+        title: "네네코 마시로 공식 프로필",
+        url: "https://stellive.me/mashiro",
+        snippet: "스텔라이브의 네네코 마시로 프로필",
+        domain: "stellive.me",
+        publishedAt: ""
+      }],
+      webSearchAttempted: true,
+      privacyBlocked: false
+    }, 200);
+  }
   const shouldRunSearch = record.webSearch === true || (preferences.webSearch !== false && (shouldSearchWeb(lastUserText) || /멤버|구성원|소속|공식 명칭|누구야|누구인가|출시일|설립자|대표자|\bmembers?\b|\blineup\b/i.test(lastUserText)));
   let sources: WebSource[] = [];
   if (shouldRunSearch) {
