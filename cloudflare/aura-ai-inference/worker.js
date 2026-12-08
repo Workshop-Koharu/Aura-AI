@@ -92,8 +92,26 @@ const worker = {
     if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME;
     try {
       const result = await env.AI.run(model, options);
-      const content = typeof result.response === "string" ? result.response : result.choices?.[0]?.message?.content;
+      let content = typeof result.response === "string" ? result.response : result.choices?.[0]?.message?.content;
       if (typeof content !== "string" || !content.trim()) return respond({ error: "Empty model response" }, 502);
+      const latestUserText = messages.filter(message => message.role === "user").slice(-1).map(message => message.content).join(" ");
+      const explicitlyRequestsEnglish = /(영어로|영문으로|in english|translate into english)/i.test(latestUserText);
+      if (/[가-힣]/.test(latestUserText) && !explicitlyRequestsEnglish && /[가-힣]/.test(content)) {
+        content = content.replace(/\n+\s*\((?=[A-Za-z])[\s\S]{15,}\)\s*$/, "").trim();
+      }
+      if (/[가-힣]/.test(latestUserText) && !/[가-힣]/.test(content)) {
+        try {
+          const translated = await env.AI.run("@cf/meta/m2m100-1.2b", {
+            text: content,
+            source_lang: "en",
+            target_lang: "ko"
+          });
+          const translatedText = typeof translated?.result?.translated_text === "string" ? translated.result.translated_text : typeof translated?.translated_text === "string" ? translated.translated_text : "";
+          content = /[가-힣]/.test(translatedText) ? translatedText.trim() : "한국어 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
+        } catch {
+          content = "한국어 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
+        }
+      }
       return respond({
         id: "chatcmpl-" + crypto.randomUUID(),
         object: "chat.completion",

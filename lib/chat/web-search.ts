@@ -23,7 +23,7 @@ const TERM_SYNONYMS: Record<string, string[]> = {
   windows:["윈도우","윈도우즈","마이크로소프트"], 윈도우:["windows","윈도우즈","microsoft"],
   microsoft:["마이크로소프트"], iphone:["아이폰","애플"], 아이폰:["iphone","애플"],
   google:["구글"], 구글:["google"], chatgpt:["챗지피티"], 챗지피티:["chatgpt"],
-  "싸이코드":["싸이 코드","psycode"], "네네코 마시로":["neneko mashiro","네네코마시로"], "네네코":["neneko"], "마시로":["mashiro"]
+  "싸이코드":["싸이 코드","psycode","psychord","psy_chord"], "네네코 마시로":["neneko mashiro","네네코마시로"], "네네코":["neneko"], "마시로":["mashiro"]
 };
 function queryTerms(query: string) {
   const tokens = query.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\uac00-\ud7a3]{2,}/g) ?? [];
@@ -50,8 +50,10 @@ function relevance(query: string, source: WebSource) {
   const titleCoverage = titleMatched / terms.length;
   const phrase = terms.join(" ");
   const exactPhrase = phrase.length > 3 && title.includes(phrase) ? 0.2 : 0;
+  const rosterIntent = /멤버|구성원|lineup|roster/i.test(query);
+  const rosterEvidence = rosterIntent && /(멤버|구성원|member|lineup|프로필|명단|소속)/i.test(title + " " + body) ? 0.15 : 0;
   const noisePenalty = /(할인|특가|쿠폰|구매|쇼핑|가격비교|중고|광고)/i.test(source.title) ? 0.18 : 0;
-  return Math.max(0, Math.min(1, coverage * 0.65 + titleCoverage * 0.35 + exactPhrase - noisePenalty));
+  return Math.max(0, Math.min(1, coverage * 0.65 + titleCoverage * 0.35 + exactPhrase + rosterEvidence - noisePenalty));
 }
 function parseFeed(xml: string): WebSource[] {
   const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
@@ -77,7 +79,9 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   if (!normalized) return [];
   const terms = queryTerms(normalized);
   const expandedTerms = [...new Set(terms.flatMap(term => [term, ...(TERM_SYNONYMS[term] ?? [])]))].slice(0, 16);
-  const queries = [...new Set([normalized, expandedTerms.join(" "), '"' + normalized + '"'])].filter(Boolean).slice(0, 3);
+  const rosterQuery = /멤버|구성원|lineup|roster/i.test(normalized) ? terms.join(" ") + " 멤버" : "";
+  const coreQuery = terms.join(" ");
+  const queries = [...new Set([normalized, rosterQuery, coreQuery, expandedTerms.join(" "), '"' + coreQuery + '"'])].filter(Boolean).slice(0, 5);
   const candidates: WebSource[] = [];
   const urls = queries.flatMap(searchQuery => [
     "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko",
