@@ -158,7 +158,7 @@ export async function POST(request: Request) {
   for (const item of rawImages) {
     if (!item || typeof item !== "object") return json({ error: "이미지 데이터 형식이 올바르지 않습니다." }, 400);
     const image = item as Record<string, unknown>;
-    if (image.mimeType !== "image/jpeg" || typeof image.data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(image.data)) return json({ error: "지원하지 않는 이미지 형식입니다." }, 400);
+    if (image.mimeType !== "image/png" || typeof image.data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(image.data)) return json({ error: "지원하지 않는 이미지 형식입니다." }, 400);
     imageBytes += Math.floor(image.data.length * 3 / 4);
     if (imageBytes > 2_700_000) return json({ error: "이미지 전체 용량이 너무 큽니다. 이미지 크기를 줄여 주세요." }, 413);
     imagePayloads.push(image.data);
