@@ -181,8 +181,8 @@ export default function ChatApp({ user }: Props) {
     const prompt = input.trim();
     if ((!prompt && !attachments.length) || loading) return;
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
-    const attachmentContext = attachments.map(a => "[첨부 파일" + (uiPreferences.fileNames === false ? "" : ": " + a.name) + "]\n" + (uiPreferences.fileContext === false ? "파일 내용 참고가 꺼져 있습니다." : (a.extracted || (a.kind === "file" ? "이 파일 형식은 텍스트 추출을 지원하지 않습니다." : "")))).join("\n\n");
-    const content = [prompt.slice(0, 2500), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
+    const attachmentContext = attachments.filter(a => a.kind !== "image").map(a => "[첨부 파일" + (uiPreferences.fileNames === false ? "" : ": " + a.name) + "]\n" + (uiPreferences.fileContext === false ? "파일 내용 참고가 꺼져 있습니다." : (a.extracted || "텍스트를 추출하지 못했습니다."))).join("\n\n");
+    const content = [prompt.slice(0, 2500) || (attachments.some(a => a.kind === "image") ? "첨부한 이미지를 분석하고 설명해 주세요." : ""), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
     let imageInputs: Array<{ data: string; mimeType: string }> = [];
     try {
       imageInputs = await Promise.all(attachments.filter(item => item.kind === "image").map(item => prepareImage(item.file)));
