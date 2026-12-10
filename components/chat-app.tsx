@@ -112,7 +112,7 @@ export default function ChatApp({ user }: Props) {
     try {
       const savedModes = JSON.parse(localStorage.getItem("aura.ai.modes.v1") || "{}") as Record<string, unknown>;
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setReasoningMode(savedModes.reasoningMode === true);
+      setReasoningMode(savedModes.reasoningMode !== false);
       setWebSearch(savedModes.webSearch === true);
     } catch { /* keep defaults */ }
     setModesLoaded(true);
