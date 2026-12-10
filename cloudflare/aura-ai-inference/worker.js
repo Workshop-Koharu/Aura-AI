@@ -3,6 +3,37 @@ const worker = {
     const url = new URL(request.url);
     const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
     const respond = (data, status = 200) => new Response(JSON.stringify(data), { status, headers });
+    const looksIncomplete = (value) => {
+      const text = String(value || "").trim();
+      const finalChar = text.slice(-1);
+      if (text.length < 80 || ".!?。！？…)]}>”’\"'".includes(finalChar) || text.slice(-3) === String.fromCharCode(96, 96, 96)) return false;
+      const koreanEnding = /[\p{Script=Hangul}]{1,6}$/u.exec(text)?.[0] || "";
+      const englishEnding = /\b[a-z]{1,8}$/i.exec(text)?.[0]?.toLowerCase() || "";
+      return /^(알|확|같|있|없|되|해|하|할|한|는|은|이|가|을|를|에|의|와|과|로|고|서|지만|는데|면|며|려고|면서|수)$/u.test(koreanEnding)
+        || /^(a|an|the|and|or|but|to|of|for|with|in|on|because|which|that|is|are|was|were|has|have|had|will|would|could|should|can|may|might|if|when|while|as|by|from|at|into|over|under|than|then|so|such)$/i.test(englishEnding);
+    };
+    const regenerateCompleteAnswer = async (modelName, conversation, draft, maxTokens) => {
+      if (!looksIncomplete(draft)) return draft;
+      try {
+        const retryMessages = [
+          ...conversation,
+          { role: "assistant", content: draft },
+          { role: "user", content: "이전 답변이 문장 중간에서 끝났습니다. 원래 질문에 대한 답변 전체를 다시 작성하되, 모든 문장을 완결하고 마지막에 자연스러운 문장부호를 붙이세요. 이전 답변을 그대로 반복하지 말고, 검증되지 않은 사실을 추가하지 마세요." }
+        ];
+        const retryOptions = {
+          messages: retryMessages,
+          max_tokens: Math.min(1500, Math.max(256, Number(maxTokens) || 900)),
+          temperature: 0.15,
+          top_p: 0.8
+        };
+        if (env.AURA_LORA_NAME) retryOptions.lora = env.AURA_LORA_NAME;
+        const retry = await env.AI.run(modelName, retryOptions);
+        const answer = typeof retry?.response === "string" ? retry.response.trim() : retry?.choices?.[0]?.message?.content;
+        return typeof answer === "string" && answer.trim().length >= 40 && !looksIncomplete(answer) ? answer.trim() : draft;
+      } catch {
+        return draft;
+      }
+    };
     if (url.pathname === "/health" && request.method === "GET") {
       return respond({ status: "ok", provider: "cloudflare-workers-ai", imageProvider: "moondream-3.1", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
@@ -78,6 +109,7 @@ const worker = {
             }
           }
         }
+        content = await regenerateCompleteAnswer("@cf/mistral/mistral-7b-instruct-v0.2-lora", synthesisMessages, content, synthesisOptions.max_tokens);
         return respond({
           id: "chatcmpl-" + crypto.randomUUID(),
           object: "chat.completion",
@@ -98,7 +130,7 @@ const worker = {
     }));
     const options = {
       messages,
-      max_tokens: Math.min(1100, Math.max(128, Number(body.max_tokens) || 900)),
+      max_tokens: Math.min(1500, Math.max(128, Number(body.max_tokens) || 1000)),
       temperature: 0.3,
       top_p: 0.85
     };
@@ -130,6 +162,7 @@ const worker = {
           }
         }
       }
+      content = await regenerateCompleteAnswer(model, messages, content, options.max_tokens);
       return respond({
         id: "chatcmpl-" + crypto.randomUUID(),
         object: "chat.completion",

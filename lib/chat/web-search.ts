@@ -26,14 +26,25 @@ const TERM_SYNONYMS: Record<string, string[]> = {
   "싸이코드":["싸이 코드","psycode","psychord","psy_chord"], "네네코 마시로":["neneko mashiro","네네코마시로"], "네네코":["neneko"], "마시로":["mashiro"]
 };
 function queryTerms(query: string) {
-  const tokens = query.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\uac00-\ud7a3]{2,}/g) ?? [];
+  const tokens = query.toLocaleLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}|[\p{Script=Hangul}]{2,}/gu) ?? [];
   const filtered = tokens
     .map(term => {
       const suffix = /(에서|으로|은|는|이|가|을|를|의|에|로|와|과)$/u.exec(term)?.[0] ?? "";
-      return suffix && term.length > suffix.length + 2 ? term.slice(0, -suffix.length) : term;
+      return suffix && term.length >= suffix.length + 2 ? term.slice(0, -suffix.length) : term;
     })
     .filter(term => term.length >= 2 && !STOP_WORDS.has(term));
   return Array.from(new Set(filtered)).slice(0, 12);
+}
+
+export function matchesEntityEvidence(query: string, evidence: string) {
+  const terms = queryTerms(query).filter(term =>
+    !/(정확|이름|멤버|구성|명단|목록|프로필|누구|알려|검색|정보|설명|무엇|어떤)/i.test(term)
+  );
+  if (!terms.length) return false;
+  const text = evidence.toLocaleLowerCase();
+  return terms.every(term =>
+    [term, ...(TERM_SYNONYMS[term] ?? [])].some(alias => text.includes(alias.toLocaleLowerCase()))
+  );
 }
 function relevance(query: string, source: WebSource) {
   const terms = queryTerms(query);
@@ -74,6 +85,54 @@ function parseFeed(xml: string): WebSource[] {
   return results;
 }
 
+function htmlAttribute(tag: string, name: string) {
+  return new RegExp("\\b" + name + "\\s*=\\s*([\"'])([\\s\\S]*?)\\1", "i").exec(tag)?.[2] ?? "";
+}
+
+async function enrichSource(source: WebSource): Promise<WebSource> {
+  try {
+    const response = await fetch(source.url, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "text/html,application/xhtml+xml" },
+      redirect: "follow",
+      cache: "no-store",
+      signal: AbortSignal.timeout(3500)
+    });
+    if (!response.ok) return source;
+    const html = (await response.text()).slice(0, 500_000);
+    const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+    let description = "";
+    let socialTitle = "";
+    for (const tag of tags) {
+      const key = (htmlAttribute(tag, "property") || htmlAttribute(tag, "name")).toLocaleLowerCase();
+      const value = cleanText(htmlAttribute(tag, "content"));
+      if (!description && ["og:description", "description", "twitter:description", "article:description"].includes(key)) description = value;
+      if (!socialTitle && ["og:title", "twitter:title"].includes(key)) socialTitle = value;
+    }
+    const pageTitle = cleanText(tagValue(html, "title"));
+    const article = /<article\b[^>]*>[\s\S]*?<\/article>/i.exec(html)?.[0] ?? html;
+    const paragraphs = Array.from(article.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi))
+      .map(match => cleanText(match[1]))
+      .filter(text => text.length > 35)
+      .slice(0, 8)
+      .join(" ");
+    const finalUrl = /^https:\/\//i.test(response.url) ? response.url : source.url;
+    let domain = source.domain;
+    try {
+      const host = new URL(finalUrl).hostname.replace(/^www\./, "");
+      if (host && !/(^|\.)google\.com$|(^|\.)bing\.com$/i.test(host)) domain = host;
+    } catch { /* keep feed publisher */ }
+    return {
+      ...source,
+      title: (socialTitle || pageTitle || source.title).slice(0, 240),
+      url: finalUrl,
+      snippet: (description || paragraphs || source.snippet).slice(0, 900),
+      domain
+    };
+  } catch {
+    return source;
+  }
+}
+
 export async function searchWeb(query: string): Promise<WebSource[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!normalized) return [];
@@ -101,7 +160,13 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
     } catch { /* skip malformed feeds */ }
   }
   const minimum = terms.length <= 2 ? 0.28 : 0.24;
-  return candidates
+  const candidatesToEnrich = candidates
+    .map(source => ({ source, score: relevance(normalized, source) }))
+    .filter(item => item.score >= Math.max(0.12, minimum - 0.1))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8);
+  const enriched = await Promise.all(candidatesToEnrich.map(item => enrichSource(item.source)));
+  return enriched
     .map(source => ({ source, score: relevance(normalized, source) }))
     .filter(item => item.score >= minimum)
     .sort((a, b) => b.score - a.score)

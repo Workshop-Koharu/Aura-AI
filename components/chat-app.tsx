@@ -39,15 +39,21 @@ function newMessage(role: ChatMessage["role"], content: string): ChatMessage {
   return { id: crypto.randomUUID(), role, content, created_at: new Date().toISOString() };
 }
 function restoreMessageSources(message: ChatMessage): ChatMessage {
-  const match = /<!--AURA_SOURCES:([A-Za-z0-9+/=]+)-->\s*$/.exec(message.content);
-  if (!match) return message;
+  const cleanLegacyImageStatus = (value: string) => value
+    .replace(/(?:^|\r?\n)\[첨부 파일(?::[^\]]+)?\]\s*이미지 첨부됨\s*[—–-]\s*Aura가 이미지 자체를 분석합니다\.?/g, "")
+    .replace(/(?:^|\r?\n)이미지 첨부됨\s*[—–-]\s*Aura가 이미지 자체를 분석합니다\.?/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const baseContent = cleanLegacyImageStatus(message.content);
+  const match = /<!--AURA_SOURCES:([A-Za-z0-9+/=]+)-->\s*$/.exec(baseContent);
+  if (!match) return baseContent === message.content ? message : { ...message, content: baseContent };
   try {
     const bytes = Uint8Array.from(atob(match[1]), character => character.charCodeAt(0));
     const sources = JSON.parse(new TextDecoder().decode(bytes)) as NonNullable<ChatMessage["sources"]>;
-    const content = message.content.slice(0, match.index).replace(/(?:\\n|\r?\n)+$/g, "").trimEnd();
+    const content = baseContent.slice(0, match.index).replace(/(?:\\n|\r?\n)+$/g, "").trimEnd();
     return { ...message, content, sources };
   } catch {
-    return { ...message, content: message.content.replace(/(?:\\n|\r?\n)*<!--AURA_SOURCES:[A-Za-z0-9+/=]+-->\s*$/, "").trimEnd() };
+    return { ...message, content: baseContent.replace(/(?:\\n|\r?\n)*<!--AURA_SOURCES:[A-Za-z0-9+/=]+-->\s*$/, "").trimEnd() };
   }
 }
 function CodePre({ children }: { children?: ReactNode }) {
@@ -162,7 +168,7 @@ export default function ChatApp({ user }: Props) {
       try {
         let extracted = "";
         if (isText) extracted = (await file.text()).slice(0, 24000);
-        else if (isImage) extracted = "이미지 첨부됨 — Aura가 이미지 자체를 분석합니다.";
+        // Image bytes are sent separately; do not inject attachment-status text into the chat.
         setAttachments(current => current.map(a => a.id === id ? { ...a, extracted, status: "ready" } : a));
       } catch {
         setAttachments(current => current.map(a => a.id === id ? { ...a, status: "error" } : a));
