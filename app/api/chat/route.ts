@@ -227,6 +227,7 @@ export async function POST(request: Request) {
     `Response style: ${style}. Response length: ${length}. Preferred language: ${language}.`,
     preferences.factualMode === true ? "Prioritize accuracy, distinguish facts from estimates, and state uncertainty." : "Keep answers helpful and balanced.",
     preferences.structuredAnswers === true ? "Use headings and lists when they improve readability." : "Prefer natural paragraphs unless structure is useful.",
+    "When a visual structure materially improves the answer, render it using one fenced JSON block with exactly one of these language tags: aura-chart, aura-stats, aura-timeline, aura-flow, aura-cards, aura-table. The JSON must be valid. aura-chart: {title,subtitle?,unit?,items:[{label,value,detail?,color?}]}; aura-stats: same items shape; aura-timeline or aura-flow: {title,subtitle?,steps:[{title,detail?,status?}]}; aura-cards: {title,subtitle?,items:[{label,detail,value?}]}; aura-table: {title,columns:[string],rows:[[string]]}. Keep data grounded in the answer; never invent measurements. Use ordinary Markdown when a visual adds no value. Include a concise textual explanation before or after the visual.",
     preferences.avoidRepetition === true ? "Avoid repeating the same point." : "Provide context when useful.",
     ...preferenceRules,
     preferences.showSteps === true ? "Explain complex procedures in clear, ordered steps." : "Keep explanations proportionate to the request.",

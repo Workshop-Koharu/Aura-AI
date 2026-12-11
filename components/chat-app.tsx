@@ -56,9 +56,26 @@ function restoreMessageSources(message: ChatMessage): ChatMessage {
     return { ...message, content: baseContent.replace(/(?:\\n|\r?\n)*<!--AURA_SOURCES:[A-Za-z0-9+/=]+-->\s*$/, "").trimEnd() };
   }
 }
+type VisualDatum = { label?: string; value?: number; detail?: string; color?: string };
+type VisualPayload = { title?: string; subtitle?: string; unit?: string; items?: VisualDatum[]; steps?: Array<{ title: string; detail?: string; status?: string }>; columns?: string[]; rows?: string[][] };
+function AuraVisual({ kind, raw }: { kind: string; raw: string }) {
+  let data: VisualPayload;
+  try { data = JSON.parse(raw) as VisualPayload; } catch { return <pre>{raw}</pre>; }
+  const items = Array.isArray(data.items) ? data.items.slice(0, 12) : [];
+  const max = Math.max(1, ...items.map(item => Number(item.value) || 0));
+  if (kind === "aura-stats") return <section className="aura-visual"><header><strong>{data.title || "핵심 지표"}</strong>{data.subtitle && <small>{data.subtitle}</small>}</header><div className="aura-stat-grid">{items.map((item,i)=><article key={i}><small>{item.label || "항목"}</small><strong>{Number(item.value ?? 0).toLocaleString("ko-KR")}{data.unit || ""}</strong>{item.detail && <span>{item.detail}</span>}</article>)}</div></section>;
+  if (kind === "aura-chart") return <section className="aura-visual"><header><strong>{data.title || "데이터 시각화"}</strong>{data.subtitle && <small>{data.subtitle}</small>}</header><div className="aura-chart">{items.map((item,i)=><div className="aura-chart-row" key={i}><span>{item.label || "항목 " + (i+1)}</span><div><i style={{width:Math.max(1,(Number(item.value)||0)/max*100)+"%",background:item.color || undefined}}/></div><b>{Number(item.value ?? 0).toLocaleString("ko-KR")}{data.unit || ""}</b></div>)}</div></section>;
+  if (kind === "aura-timeline" || kind === "aura-flow") return <section className="aura-visual"><header><strong>{data.title || (kind === "aura-flow" ? "흐름도" : "타임라인")}</strong>{data.subtitle && <small>{data.subtitle}</small>}</header><ol className={kind === "aura-flow" ? "aura-flow-list" : "aura-timeline-list"}>{(data.steps || []).slice(0,12).map((step,i)=><li key={i}><span className="aura-step-index">{i+1}</span><div><strong>{step.title}</strong>{step.detail && <p>{step.detail}</p>}</div>{step.status && <small>{step.status}</small>}</li>)}</ol></section>;
+  if (kind === "aura-cards") return <section className="aura-visual"><header><strong>{data.title || "요점 정리"}</strong>{data.subtitle && <small>{data.subtitle}</small>}</header><div className="aura-visual-cards">{items.map((item,i)=><article key={i}><strong>{item.label || "항목"}</strong><p>{item.detail || String(item.value ?? "")}</p></article>)}</div></section>;
+  return <section className="aura-visual"><header><strong>{data.title || "구조화된 데이터"}</strong></header><div className="aura-visual-table-wrap"><table><thead><tr>{(data.columns || []).slice(0,8).map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{(data.rows || []).slice(0,30).map((row,i)=><tr key={i}>{row.slice(0,8).map((cell,j)=><td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></section>;
+}
 function CodePre({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
-  const text = Children.toArray(children).map(child => isValidElement<{ children?: ReactNode }>(child) ? String(child.props.children ?? "") : "").join("");
+  const child = Children.toArray(children).find(isValidElement<{ children?: ReactNode; className?: string }>);
+  const className = isValidElement<{ className?: string }>(child) ? child.props.className || "" : "";
+  const text = Children.toArray(children).map(item => isValidElement<{ children?: ReactNode }>(item) ? String(item.props.children ?? "") : "").join("");
+  const visualKind = /language-(aura-(?:chart|stats|timeline|flow|cards|table))/.exec(className)?.[1];
+  if (visualKind) return <AuraVisual kind={visualKind} raw={text}/>;
   return <div className="markdown-code-wrap"><div className="markdown-code-toolbar"><span>코드</span><button type="button" onClick={() => { void navigator.clipboard.writeText(String(text)); setCopied(true); window.setTimeout(() => setCopied(false), 1400); }}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? "복사됨" : "복사"}</button></div><pre>{children}</pre></div>;
 }
 
@@ -229,8 +246,26 @@ export default function ChatApp({ user }: Props) {
         throw new Error("서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.");
       }
       if (generateImage) {
-        if (!response.ok || !data.image) throw new Error(data.error || "이미지를 생성하지 못했어요.");
-        data.content = "![Aura가 생성한 이미지](" + data.image + ")\n\n요청한 설명을 바탕으로 생성한 이미지예요.";
+        if (!response.ok || !data.jobId) throw new Error(data.error || "로컬 이미지 작업을 시작하지 못했어요.");
+        setLoadingMessage("Aura 로컬 이미지 모델을 준비하고 있어요…");
+        let generatedImage = "";
+        for (let attempt = 0; attempt < 240; attempt++) {
+          await new Promise(resolve => window.setTimeout(resolve, 2500));
+          const imageStatusResponse = await fetch("/api/images/status?jobId=" + encodeURIComponent(data.jobId), { cache: "no-store" });
+          const imageStatus = await imageStatusResponse.json() as { status?: string; image?: string; error?: string };
+          if (!imageStatusResponse.ok) throw new Error(imageStatus.error || "로컬 이미지 작업 상태를 확인하지 못했어요.");
+          if (imageStatus.status === "error") throw new Error(imageStatus.error || "로컬 이미지 생성에 실패했어요.");
+          if (imageStatus.status === "completed" && imageStatus.image) {
+            generatedImage = imageStatus.image;
+            break;
+          }
+          if (attempt === 5) setLoadingMessage("Aura가 PC의 그래픽카드로 이미지를 만들고 있어요…");
+          if (attempt === 60) setLoadingMessage("이미지 생성 중이에요. 저전력 GPU라 시간이 조금 걸릴 수 있어요…");
+        }
+        if (!generatedImage) throw new Error("이미지 생성 시간이 너무 오래 걸렸어요. 로컬 AI 서버 상태를 확인해 주세요.");
+        data.image = generatedImage;
+        data.jobId = undefined;
+        data.content = "![Aura가 생성한 이미지](" + generatedImage + ")\n\nAura 로컬 이미지 모델로 생성했어요.";
       } else if (!response.ok || (!data.jobId && !data.content)) throw new Error(data.error || "AI 작업을 시작하지 못했어요.");
       if (data.jobId) {
         while (true) {
