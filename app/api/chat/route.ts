@@ -242,7 +242,7 @@ export async function POST(request: Request) {
   ].join("\n");
   const newline = "\n";
   const reasoningInstruction = record.reasoningMode === true || preferences.reasoning === true || preferences.showSteps === true
-    ? newline + newline + "검증 가능한 풀이 요약: 답변 앞에 '### 풀이 및 검증' 제목 아래 3~6개 항목으로 사용한 정보, 계산 또는 확인 절차, 판단 근거, 남은 불확실성을 간결하게 설명하세요. 비공개 내부 사고 과정이나 숨겨진 추론 전문은 공개하지 마세요. 실제로 하지 않은 검색·검증을 했다고 주장하지 마세요. 이어서 '### 답변'을 작성하고 완결된 문장으로 끝내세요."
+    ? newline + newline + "REASONING MODE: Give a brief, user-facing explanation of key evidence or method when useful, but ALWAYS provide the direct answer. Never output analysis-only text, never use headings such as 풀이 및 검증 or 추론 요약 as a substitute for the answer, and never stop after listing sources. Put the answer first, then concise supporting details. Do not reveal private chain-of-thought."
     : "";
   const searchContext = sources.length
     ? newline + newline + "[웹 검색 결과]" + newline + sources.slice(0, 8).map(source =>
@@ -295,7 +295,38 @@ export async function POST(request: Request) {
     if (typeof generated !== "string" || !generated.trim()) {
       return json({ error: "Workers AI가 빈 답변을 반환했습니다." }, 502);
     }
-    const safe = sanitizeModelOutput(generated);
+let finalGenerated = generated;
+    const analysisOnly = /^\s*#{1,3}\s*(?:풀이\s*및\s*검증|추론\s*요약|검증\s*요약|분석)\b/i.test(finalGenerated)
+      && !/^\s*#{1,3}\s*답변\b/im.test(finalGenerated);
+    if (analysisOnly) {
+      console.warn("[chat] analysis-only model output; requesting a direct answer");
+      try {
+        const retry = await fetch(completionEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
+          body: JSON.stringify({
+            model: "aura-mistral-7b",
+            messages: [...endpointMessages, { role: "assistant", content: finalGenerated }, { role: "user", content: "방금 응답은 질문에 대한 답이 아니라 풀이 요약만 포함하고 있습니다. 원래 질문에 직접 답하는 완성된 답변을 지금 작성하세요. 첫 문장에 핵심 답을 말하고 필요한 설명을 이어 쓰세요. 출처 목록이나 풀이 과정만 나열하고 끝내지 마세요. 내부 추론은 공개하지 마세요." }],
+            images: imagePayloads,
+            max_tokens: length === "짧게" ? 384 : 1200,
+            temperature: 0.2,
+            top_p: 0.8
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(55_000)
+        });
+        if (retry.ok) {
+          const retryPayload = await retry.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+          const retryContent = retryPayload.choices?.[0]?.message?.content;
+          if (typeof retryContent === "string" && retryContent.trim() && !/^\s*#{1,3}\s*(?:풀이\s*및\s*검증|추론\s*요약|검증\s*요약)\b/i.test(retryContent)) {
+            finalGenerated = retryContent.trim();
+          }
+        }
+      } catch (error) {
+        console.error("[chat] direct-answer regeneration failed", error instanceof Error ? error.name : "unknown");
+      }
+    }
+    const safe = sanitizeModelOutput(finalGenerated);
     return json({
       content: safe.content,
       sources,
