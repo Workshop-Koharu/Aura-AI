@@ -35,7 +35,7 @@ const worker = {
       }
     };
     if (url.pathname === "/health" && request.method === "GET") {
-      return respond({ status: "ok", provider: "cloudflare-workers-ai", imageProvider: "moondream-3.1", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
+      return respond({ status: "ok", provider: "cloudflare-workers-ai", textModel: env.AURA_LORA_NAME ? "mistral-7b-lora" : "gpt-oss-20b", imageProvider: "moondream-3.1 + flux-1-schnell", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
     if (!["/v1/chat/completions", "/v1/images/generations"].includes(url.pathname) || request.method !== "POST") return respond({ error: "Not found" }, 404);
     if (request.headers.get("authorization") !== "Bearer " + env.AURA_GATEWAY_SECRET) return respond({ error: "Unauthorized" }, 401);
@@ -141,7 +141,7 @@ const worker = {
         return respond({
           id: "chatcmpl-" + crypto.randomUUID(),
           object: "chat.completion",
-          model: "aura-vision-moondream-mistral",
+          model: env.AURA_LORA_NAME ? "aura-vision-moondream-mistral" : "aura-vision-moondream-gpt-oss-20b",
           choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
           usage: null
         });
@@ -194,7 +194,7 @@ const worker = {
       return respond({
         id: "chatcmpl-" + crypto.randomUUID(),
         object: "chat.completion",
-        model: "aura-mistral-7b",
+        model: env.AURA_LORA_NAME ? "aura-mistral-7b" : "aura-gpt-oss-20b",
         choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
         usage: result.usage || null
       });
