@@ -5,21 +5,24 @@ const worker = {
     const respond = (data, status = 200) => new Response(JSON.stringify(data), { status, headers });
     const extractGeneratedText = (result) => {
       const visited = new Set();
-      const preferredKeys = ["text", "value", "content", "parts", "segments", "output_text", "generated_text", "answer", "response", "output", "data", "items", "choices", "message", "result", "completion"];
+      const isReasoningPart = (value) => typeof value?.type === "string" && /reasoning|analysis|thinking|summary|refusal/i.test(value.type);
       const visit = (value, depth = 0) => {
         if (typeof value === "string") return value.trim();
-        if (!value || typeof value !== "object" || depth > 8 || visited.has(value)) return "";
+        if (!value || typeof value !== "object" || depth > 8 || visited.has(value) || isReasoningPart(value)) return "";
         visited.add(value);
         if (Array.isArray(value)) {
           for (const item of value) {
+            if (isReasoningPart(item)) continue;
             const found = visit(item, depth + 1);
             if (found) return found;
           }
           return "";
         }
+        if (value.type === "text" && typeof value.text === "string") return value.text.trim();
+        const preferredKeys = ["text", "value", "output_text", "generated_text", "answer", "response", "parts", "segments", "content", "output", "data", "items", "choices", "message", "result", "completion"];
         const keys = [...preferredKeys, ...Object.keys(value).filter(key => !preferredKeys.includes(key))];
         for (const key of keys) {
-          if (/^(reasoning|reasoning_content|analysis|thinking|prompt|messages)$/i.test(key)) continue;
+          if (/^(reasoning|reasoning_content|analysis|thinking|prompt|messages|refusal)$/i.test(key)) continue;
           if (Object.prototype.hasOwnProperty.call(value, key)) {
             const found = visit(value[key], depth + 1);
             if (found) return found;
@@ -28,8 +31,8 @@ const worker = {
         return "";
       };
       const choices = result?.choices || result?.result?.choices;
-      const messageContent = choices?.[0]?.message?.content;
-      const extractedContent = visit(messageContent);
+      const message = choices?.[0]?.message;
+      const extractedContent = visit(message?.content);
       if (extractedContent) return extractedContent;
       const direct = [result?.response, result?.result?.response, result?.output_text, result?.result?.output_text];
       for (const item of direct) {
@@ -191,6 +194,12 @@ const worker = {
         } catch (error) {
           console.warn("Workers AI inference attempt failed", attempt + 1, error?.message || "unknown");
         }
+      }
+      const latestQuestion = messages.filter(message => message.role === "user").slice(-1)[0]?.content || "";
+      const shortAnswer = content.trim().length < 12 && latestQuestion.trim().length > 12;
+      if (shortAnswer) {
+        console.warn("Workers AI returned an implausibly short answer; trying fallback model");
+        content = "";
       }
       if (!content && !env.AURA_LORA_NAME) {
         try {
