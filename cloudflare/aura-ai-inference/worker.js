@@ -37,10 +37,37 @@ const worker = {
     if (url.pathname === "/health" && request.method === "GET") {
       return respond({ status: "ok", provider: "cloudflare-workers-ai", imageProvider: "moondream-3.1", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
-    if (url.pathname !== "/v1/chat/completions" || request.method !== "POST") return respond({ error: "Not found" }, 404);
+    if (!["/v1/chat/completions", "/v1/images/generations"].includes(url.pathname) || request.method !== "POST") return respond({ error: "Not found" }, 404);
     if (request.headers.get("authorization") !== "Bearer " + env.AURA_GATEWAY_SECRET) return respond({ error: "Unauthorized" }, 401);
     let body;
     try { body = await request.json(); } catch { return respond({ error: "Invalid JSON" }, 400); }
+    if (url.pathname === "/v1/images/generations") {
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 1200) : "";
+      if (!prompt) return respond({ error: "A prompt is required" }, 400);
+      try {
+        const generated = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+          prompt,
+          width: 512,
+          height: 512,
+          num_steps: 4
+        });
+        const rawImage = generated?.image ?? generated;
+        const bytes = rawImage instanceof Uint8Array
+          ? rawImage
+          : rawImage instanceof ArrayBuffer
+            ? new Uint8Array(rawImage)
+            : null;
+        if (!bytes?.byteLength) throw new Error("Image model returned no image bytes");
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+        }
+        return respond({ image: "data:image/png;base64," + btoa(binary), model: "@cf/black-forest-labs/flux-1-schnell" });
+      } catch (error) {
+        console.error("Workers AI image generation failure", error?.message || "unknown");
+        return respond({ error: "Image generation is temporarily unavailable" }, 502);
+      }
+    }
     if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 25) return respond({ error: "Invalid messages" }, 400);
 
     const nestedImages = body.messages.flatMap(message => Array.isArray(message.images) ? message.images.slice(0, 8) : []);
@@ -84,7 +111,8 @@ const worker = {
           top_p: 0.85
         };
         if (env.AURA_LORA_NAME) synthesisOptions.lora = env.AURA_LORA_NAME;
-        const polished = await env.AI.run("@cf/mistral/mistral-7b-instruct-v0.2-lora", synthesisOptions);
+        const synthesisModel = env.AURA_LORA_NAME ? "@cf/mistral/mistral-7b-instruct-v0.2-lora" : "@cf/openai/gpt-oss-20b";
+        const polished = await env.AI.run(synthesisModel, synthesisOptions);
         let content = typeof polished?.response === "string" ? polished.response.trim() : "";
         if (!content) throw new Error("Vision response synthesis failed");
         const explicitlyRequestsEnglish = /(영어로|영문으로|in english|translate into english)/i.test(userQuestion);
@@ -109,7 +137,7 @@ const worker = {
             }
           }
         }
-        content = await regenerateCompleteAnswer("@cf/mistral/mistral-7b-instruct-v0.2-lora", synthesisMessages, content, synthesisOptions.max_tokens);
+        content = await regenerateCompleteAnswer(synthesisModel, synthesisMessages, content, synthesisOptions.max_tokens);
         return respond({
           id: "chatcmpl-" + crypto.randomUUID(),
           object: "chat.completion",
@@ -123,7 +151,7 @@ const worker = {
       }
     }
 
-    const model = "@cf/mistral/mistral-7b-instruct-v0.2-lora";
+    const model = env.AURA_LORA_NAME ? "@cf/mistral/mistral-7b-instruct-v0.2-lora" : "@cf/openai/gpt-oss-20b";
     const messages = body.messages.map(message => ({
       role: ["system", "user", "assistant"].includes(message.role) ? message.role : "user",
       content: String(message.content || "").slice(0, 10000)

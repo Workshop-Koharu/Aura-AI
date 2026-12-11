@@ -435,3 +435,6 @@ html:has(.app-frame), body:has(.app-frame) { height: 100%; overflow: hidden; }
   border: 1px solid var(--border, rgba(255,255,255,.12));
   border-radius: 14px;
 }
+
+.image-generation-banner{display:flex;align-items:center;gap:8px;margin:0 0 9px;padding:9px 12px;border:1px solid rgba(214,217,222,.16);border-radius:11px;background:#1a1d20;color:#dce0e4;font-size:11px}
+.generated-chat-image{display:block;width:min(100%,768px);height:auto;margin:14px 0;border:1px solid var(--line);border-radius:14px;object-fit:contain;background:#17191c}

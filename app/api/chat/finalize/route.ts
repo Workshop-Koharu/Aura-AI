@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   try { body = await request.json() as Record<string, unknown>; }
   catch { return json({ error: "요청 형식이 올바르지 않습니다." }, 400); }
   const userMessage = typeof body.userMessage === "string" ? body.userMessage.slice(0, 6000) : "";
-  const rawContent = typeof body.content === "string" ? body.content.slice(0, 24000) : "";
+  const rawContent = typeof body.content === "string" ? body.content.slice(0, 3_500_000) : "";
   const content = sanitizeModelOutput(rawContent).content;
   const conversationIdValue = typeof body.conversationId === "string" ? body.conversationId : "";
   const sources = Array.isArray(body.sources) ? body.sources.slice(0, 5) : [];
