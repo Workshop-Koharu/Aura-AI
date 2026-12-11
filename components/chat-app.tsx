@@ -186,8 +186,9 @@ export default function ChatApp({ user }: Props) {
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = input.trim();
+    const generateImage = imageGenerationMode || /그려\s*줘|이미지(를)?\s*(만들어|생성해|그려\s*줘)|그림(을)?\s*(만들어|그려\s*줘)|그림으로\s*(설명|보여\s*줘)|시각적으로\s*(보여\s*줘|설명해\s*줘)|\b(generate|create|draw)\s+(an?\s+)?(image|picture|illustration)\b/i.test(prompt);
     if ((!prompt && !attachments.length) || loading) return;
-    if (imageGenerationMode && attachments.length) { setNotice("이미지 생성 모드에서는 파일 첨부를 사용할 수 없어요."); return; }
+    if (generateImage && attachments.length) { setNotice("이미지 생성 요청에는 파일 첨부를 함께 사용할 수 없어요."); return; }
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
     const attachmentContext = attachments.filter(a => a.kind !== "image").map(a => "[첨부 파일" + (uiPreferences.fileNames === false ? "" : ": " + a.name) + "]\n" + (uiPreferences.fileContext === false ? "파일 내용 참고가 꺼져 있습니다." : (a.extracted || "텍스트를 추출하지 못했습니다."))).join("\n\n");
     const content = [prompt.slice(0, 2500) || (attachments.some(a => a.kind === "image") ? "첨부한 이미지를 분석하고 설명해 주세요." : ""), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
@@ -211,11 +212,11 @@ export default function ChatApp({ user }: Props) {
       contextBudget -= text.length;
     }
     compactMessages.reverse();
-    setMessages(nextMessages); setInput(uiPreferences.clearDraft === false ? prompt : ""); setAttachments([]); setLoading(true); setLoadingMessage(imageGenerationMode ? "이미지를 만들고 있어요…" : imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
+    setMessages(nextMessages); setInput(uiPreferences.clearDraft === false ? prompt : ""); setAttachments([]); setLoading(true); setLoadingMessage(generateImage ? "이미지를 만들고 있어요…" : imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
     try {
-      const response = await fetch(imageGenerationMode ? "/api/images/generate" : "/api/chat", {
+      const response = await fetch(generateImage ? "/api/images/generate" : "/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(imageGenerationMode
+        body: JSON.stringify(generateImage
           ? { prompt }
           : { messages: compactMessages, images: imageInputs, conversationId, reasoningMode, webSearch, customInstructions: localStorage.getItem("aura.ai.custom-instructions.v1") || "", preferences: (() => { try { return JSON.parse(localStorage.getItem("aura.ai.preferences.v1") || "{}"); } catch { return {}; } })() }),
         cache: "no-store"
@@ -224,10 +225,10 @@ export default function ChatApp({ user }: Props) {
       let data: { jobId?: string; content?: string; image?: string; reasoningSummary?: string; conversationId?: string | null; persistenceWarning?: boolean; sources?: NonNullable<ChatMessage["sources"]>; webSearchAttempted?: boolean; error?: string } = {};
       try { data = JSON.parse(responseBody) as typeof data; }
       catch {
-        if (response.status === 504 || response.status === 524) throw new Error(imageGenerationMode ? "이미지 생성 시간이 초과됐어요. 잠시 후 다시 시도해 주세요." : "AI 답변 시간이 초과됐어요. 질문을 조금 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요. 입력 내용과 첨부 파일은 유지했어요.");
+        if (response.status === 504 || response.status === 524) throw new Error(generateImage ? "이미지 생성 시간이 초과됐어요. 잠시 후 다시 시도해 주세요." : "AI 답변 시간이 초과됐어요. 질문을 조금 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요. 입력 내용과 첨부 파일은 유지했어요.");
         throw new Error("서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.");
       }
-      if (imageGenerationMode) {
+      if (generateImage) {
         if (!response.ok || !data.image) throw new Error(data.error || "이미지를 생성하지 못했어요.");
         data.content = "![Aura가 생성한 이미지](" + data.image + ")\n\n요청한 설명을 바탕으로 생성한 이미지예요.";
       } else if (!response.ok || (!data.jobId && !data.content)) throw new Error(data.error || "AI 작업을 시작하지 못했어요.");
