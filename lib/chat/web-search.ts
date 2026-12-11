@@ -20,6 +20,7 @@ const STOP_WORDS = new Set([
   "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","누구야","누구인가","누구","무엇","무엇인지","어떤","관련","정보","이름","이름만","정확한","정확히","유지해서","멤버","멤버는","구성원","소속","공식","프로필","대해","대해서","현재","지금","최신","업데이트","자료","내용","정리","해줘","해"
 ]);
 const TERM_SYNONYMS: Record<string, string[]> = {
+  "\uC2A4\uD154\uB77C\uC774\uBE0C": ["stellive"],
   windows:["윈도우","윈도우즈","마이크로소프트"], 윈도우:["windows","윈도우즈","microsoft"],
   microsoft:["마이크로소프트"], iphone:["아이폰","애플"], 아이폰:["iphone","애플"],
   google:["구글"], 구글:["google"], chatgpt:["챗지피티"], 챗지피티:["chatgpt"],
@@ -89,6 +90,33 @@ function htmlAttribute(tag: string, name: string) {
   return new RegExp("\\b" + name + "\\s*=\\s*([\"'])([\\s\\S]*?)\\1", "i").exec(tag)?.[2] ?? "";
 }
 
+function parseBingHtml(html: string): WebSource[] {
+  const blocks = html.match(/<li class="b_algo"[\s\S]*?<\/li>/gi) ?? [];
+  const results: WebSource[] = [];
+  for (const block of blocks) {
+    const heading = /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!heading) continue;
+    let url = decodeXml(heading[1]);
+    try {
+      const redirect = new URL(url);
+      const encoded = redirect.searchParams.get("u");
+      if (encoded?.startsWith("a1")) {
+        const decoded = Buffer.from(encoded.slice(2), "base64").toString("utf8");
+        if (/^https:\/\//i.test(decoded)) url = decoded;
+      }
+    } catch { /* keep the original result URL */ }
+    if (!/^https:\/\//i.test(url) || results.some(item => item.url === url)) continue;
+    const title = cleanText(heading[2]);
+    const snippetMatch = /<(?:p|div)[^>]*class="[^"]*(?:b_caption|b_snippet)[^"]*"[^>]*>([\s\S]*?)<\/(?:p|div)>/i.exec(block)
+      ?? /<p[^>]*>([\s\S]*?)<\/p>/i.exec(block);
+    const snippet = snippetMatch ? cleanText(snippetMatch[1]) : "";
+    let domain = "bing.com";
+    try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep search provider */ }
+    if (title) results.push({ id: 0, title: title.slice(0, 240), url, snippet: snippet.slice(0, 900), domain });
+  }
+  return results;
+}
+
 async function enrichSource(source: WebSource): Promise<WebSource> {
   try {
     const response = await fetch(source.url, {
@@ -98,14 +126,29 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
       signal: AbortSignal.timeout(3500)
     });
     if (!response.ok) return source;
-    const html = (await response.text()).slice(0, 500_000);
+    let html = (await response.text()).slice(0, 500_000);
+    let contentUrl = response.url;
+    const detailLink = Array.from(html.matchAll(/<a\b[^>]*href=(["\'])([\s\S]*?)\1[^>]*>([\s\S]*?)<\/a>/gi))
+      .map(match => ({ href: decodeXml(match[2]), label: cleanText(match[3]) }))
+      .find(item => /(talent|member|profile|roster|creator)/i.test(item.href + " " + item.label));
+    if (detailLink) {
+      try {
+        const target = new URL(detailLink.href, response.url);
+        if (target.origin === new URL(response.url).origin && target.href !== response.url) {
+          const detail = await fetch(target.href, { headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)" }, cache: "no-store", signal: AbortSignal.timeout(3500) });
+          if (detail.ok) { html = (await detail.text()).slice(0, 500_000); contentUrl = detail.url; }
+        }
+      } catch { /* retain the original page */ }
+    }
     const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
     let description = "";
+    let keywords = "";
     let socialTitle = "";
     for (const tag of tags) {
       const key = (htmlAttribute(tag, "property") || htmlAttribute(tag, "name")).toLocaleLowerCase();
       const value = cleanText(htmlAttribute(tag, "content"));
       if (!description && ["og:description", "description", "twitter:description", "article:description"].includes(key)) description = value;
+      if (!keywords && key === "keywords") keywords = value;
       if (!socialTitle && ["og:title", "twitter:title"].includes(key)) socialTitle = value;
     }
     const pageTitle = cleanText(tagValue(html, "title"));
@@ -115,7 +158,7 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
       .filter(text => text.length > 35)
       .slice(0, 8)
       .join(" ");
-    const finalUrl = /^https:\/\//i.test(response.url) ? response.url : source.url;
+    const finalUrl = /^https:\/\//i.test(contentUrl) ? contentUrl : source.url;
     let domain = source.domain;
     try {
       const host = new URL(finalUrl).hostname.replace(/^www\./, "");
@@ -125,7 +168,7 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
       ...source,
       title: (socialTitle || pageTitle || source.title).slice(0, 240),
       url: finalUrl,
-      snippet: (description || paragraphs || source.snippet).slice(0, 900),
+      snippet: ([description, keywords, paragraphs].filter(Boolean).join(" | ") || source.snippet).slice(0, 900),
       domain
     };
   } catch {
@@ -136,44 +179,50 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
 export async function searchWeb(query: string): Promise<WebSource[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!normalized) return [];
+  const rosterIntent = /\uBA64\uBC84|\uAD6C\uC131\uC6D0|lineup|roster|members?/i.test(normalized);
   const terms = queryTerms(normalized);
-  const expandedTerms = [...new Set(terms.flatMap(term => [term, ...(TERM_SYNONYMS[term] ?? [])]))].slice(0, 16);
-  const rosterIntent = /멤버|구성원|lineup|roster/i.test(normalized);
-  const entityTerms = terms.filter(term => !/(정확|이름|멤버|구성|명단|목록|프로필|누구|알려|검색|정보|설명|무엇|어떤)/i.test(term));
+  const entityTerms = terms.filter(term => !/(\uC815\uD655|\uC774\uB984|\uBA64\uBC84|\uAD6C\uC131|\uBA85\uB2E8|\uBAA9\uB85D|\uD504\uB85C\uD544|\uB204\uAD6C|\uC54C\uB824|\uAC80\uC0C9|\uC815\uBCF4|\uC124\uBA85|\uBB34\uC5C7|\uC5B4\uB5A4)/i.test(term));
   const coreQuery = (entityTerms.length ? entityTerms : terms).join(" ");
-  const rosterQuery = rosterIntent ? coreQuery + " 멤버" : "";
-  const queries = [...new Set([normalized, rosterQuery, coreQuery, expandedTerms.join(" "), '"' + coreQuery + '"'])].filter(Boolean).slice(0, 5);
+  if (!coreQuery) return [];
+  const aliases = [...new Set(entityTerms.flatMap(term => TERM_SYNONYMS[term] ?? []))];
+  const latinAliases = aliases.filter(term => /^[a-z0-9 ._-]+$/i.test(term));
+  const queries = rosterIntent
+    ? [...new Set([coreQuery, '"' + coreQuery + '"', ...latinAliases.flatMap(term => [term + " members", term + " talents", term + " roster"])])]
+    : [...new Set([normalized, coreQuery, ...latinAliases, '"' + coreQuery + '"'])];
   const candidates: WebSource[] = [];
   const urls = queries.flatMap(searchQuery => [
-    "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko",
-    "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(searchQuery)
+    { url: "https://www.bing.com/search?q=" + encodeURIComponent(searchQuery), kind: "html" as const },
+    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
   ]);
-  const responses = await Promise.allSettled(urls.map(url => fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "application/rss+xml, application/xml, text/xml" },
-    cache: "no-store", signal: AbortSignal.timeout(5500)
+  const responses = await Promise.allSettled(urls.map(item => fetch(item.url, {
+    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", Accept: item.kind === "html" ? "text/html,application/xhtml+xml" : "application/rss+xml, application/xml, text/xml" },
+    cache: "no-store", signal: AbortSignal.timeout(6500)
   })));
-  for (const response of responses) {
+  for (let index = 0; index < responses.length; index++) {
+    const response = responses[index];
     if (response.status !== "fulfilled" || !response.value.ok) continue;
     try {
-      const parsed = parseFeed((await response.value.text()).slice(0, 1500000));
+      const body = (await response.value.text()).slice(0, 1_500_000);
+      const parsed = urls[index].kind === "html" ? parseBingHtml(body) : parseFeed(body);
       for (const source of parsed) if (!candidates.some(item => item.url === source.url)) candidates.push(source);
-    } catch { /* skip malformed feeds */ }
+    } catch { /* skip malformed search responses */ }
   }
-  const minimum = terms.length <= 2 ? 0.28 : 0.24;
+  const minimum = rosterIntent ? 0.18 : terms.length <= 2 ? 0.28 : 0.24;
   const candidatesToEnrich = candidates
-    .map(source => ({ source, score: relevance(normalized, source) }))
-    .filter(item => item.score >= Math.max(0.12, minimum - 0.1))
+    .filter(source => matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
+    .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
+    .filter(item => item.score >= Math.max(0.08, minimum - 0.12))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 8);
+    .slice(0, rosterIntent ? 12 : 8);
   const enriched = await Promise.all(candidatesToEnrich.map(item => enrichSource(item.source)));
   return enriched
-    .map(source => ({ source, score: relevance(normalized, source) }))
+    .filter(source => matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
+    .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
     .filter(item => item.score >= minimum)
     .sort((a, b) => b.score - a.score)
     .slice(0, 8)
     .map((item, index) => ({ ...item.source, id: index + 1 }));
 }
-
 export function isRestrictedSearchQuery(query: string) {
   return /(총기|권총|소총|탄약|총알|폭발물|폭탄|흉기|무기\s*(구매|제작|사용)|칼\s*(구매|사는|사용|제작)|마약|대마|필로폰|코카인|펜타닐|환각제|약물\s*(구매|사용)|주류|음주|술\s*(구매|사는|마시|가격)|전자담배|베이핑|액상\s*(구매|추천)|담배\s*(구매|추천)|도박|카지노|사설\s*토토|스포츠\s*베팅|불법\s*베팅|예측\s*시장|위험한\s*(챌린지|도전)|위험\s*스턴트|\b(guns?|firearms?|ammunition|weapons?|knives?|explosives?|bombs?|drugs?|cannabis|marijuana|alcohol|nicotine|vapes?|gambling|casinos?|betting|prediction market|dangerous challenge|stunt)\b)/i.test(query);
 }

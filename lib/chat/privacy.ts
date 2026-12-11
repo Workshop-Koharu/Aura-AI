@@ -6,6 +6,7 @@ export const PRIVACY_BLOCKED_RESPONSE = "개인 식별 정보가 포함된 답�
 
 export function sanitizeModelOutput(value: string): { content: string; blocked: boolean } {
   if (RESIDENT_ID.test(value)) return { content: PRIVACY_BLOCKED_RESPONSE, blocked: true };
-  const content = value.replace(EMAIL, "[이메일 주소]").replace(KR_PHONE, "[전화번호]");
-  return { content, blocked: content !== value };
+  const redacted = value.replace(EMAIL, "[\uC774\uBA54\uC77C \uC8FC\uC18C]").replace(KR_PHONE, "[\uC804\uD654\uBC88\uD638]");
+  const content = redacted.replace(/^\s{0,3}#{1,6}\s*\uB2F5\uBCC0\s*(?:\r?\n)+/i, "").trimStart();
+  return { content, blocked: redacted !== value };
 }
