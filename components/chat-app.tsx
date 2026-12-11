@@ -10,7 +10,7 @@ import rehypeHighlight from "rehype-highlight";
 import {
   ArrowUp, LogIn, LogOut, MessageSquare, Plus, Trash2, PanelLeftClose,
   PanelLeftOpen, LoaderCircle, UserRound, X, FileText,
-  File as FileIcon, Copy, Check, Brain, UploadCloud, Globe2, ExternalLink, Image as ImageIcon
+  File as FileIcon, Copy, Check, Brain, UploadCloud, Globe2, ExternalLink
 } from "lucide-react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
@@ -69,13 +69,35 @@ function AuraVisual({ kind, raw }: { kind: string; raw: string }) {
   if (kind === "aura-cards") return <section className="aura-visual"><header><strong>{data.title || "요점 정리"}</strong>{data.subtitle && <small>{data.subtitle}</small>}</header><div className="aura-visual-cards">{items.map((item,i)=><article key={i}><strong>{item.label || "항목"}</strong><p>{item.detail || String(item.value ?? "")}</p></article>)}</div></section>;
   return <section className="aura-visual"><header><strong>{data.title || "구조화된 데이터"}</strong></header><div className="aura-visual-table-wrap"><table><thead><tr>{(data.columns || []).slice(0,8).map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{(data.rows || []).slice(0,30).map((row,i)=><tr key={i}>{row.slice(0,8).map((cell,j)=><td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></section>;
 }
+function reactNodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(reactNodeText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) return reactNodeText(node.props.children);
+  return "";
+}
 function CodePre({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const child = Children.toArray(children).find(isValidElement<{ children?: ReactNode; className?: string }>);
   const className = isValidElement<{ className?: string }>(child) ? child.props.className || "" : "";
-  const text = Children.toArray(children).map(item => isValidElement<{ children?: ReactNode }>(item) ? String(item.props.children ?? "") : "").join("");
-  const visualKind = /language-(aura-(?:chart|stats|timeline|flow|cards|table))/.exec(className)?.[1];
-  if (visualKind) return <AuraVisual kind={visualKind} raw={text}/>;
+  const text = reactNodeText(children);
+  let visualKind = /language-(aura-(?:chart|stats|timeline|flow|cards|table)|json)/.exec(className)?.[1];
+  if (visualKind === "json") {
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const declared = String(parsed.visualization || parsed.type || parsed.kind || "");
+      if (/chart|그래프|차트/i.test(declared)) visualKind = "aura-chart";
+      else if (/stats|metric|지표/i.test(declared)) visualKind = "aura-stats";
+      else if (/timeline|시간순|타임라인/i.test(declared)) visualKind = "aura-timeline";
+      else if (/flow|흐름도|process/i.test(declared)) visualKind = "aura-flow";
+      else if (/card|카드/i.test(declared)) visualKind = "aura-cards";
+      else if (/table|표/i.test(declared)) visualKind = "aura-table";
+      else if (Array.isArray(parsed.steps)) visualKind = "aura-timeline";
+      else if (Array.isArray(parsed.columns) && Array.isArray(parsed.rows)) visualKind = "aura-table";
+      else if (Array.isArray(parsed.items) && parsed.items.some(item => item && typeof item === "object" && "value" in item)) visualKind = "aura-chart";
+      else if (Array.isArray(parsed.items) && parsed.items.some(item => item && typeof item === "object" && "detail" in item)) visualKind = "aura-cards";
+    } catch { /* ordinary JSON remains a code block */ }
+  }
+  if (visualKind && visualKind !== "json") return <AuraVisual kind={visualKind} raw={text}/>;
   return <div className="markdown-code-wrap"><div className="markdown-code-toolbar"><span>코드</span><button type="button" onClick={() => { void navigator.clipboard.writeText(String(text)); setCopied(true); window.setTimeout(() => setCopied(false), 1400); }}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? "복사됨" : "복사"}</button></div><pre>{children}</pre></div>;
 }
 
@@ -94,9 +116,7 @@ export default function ChatApp({ user }: Props) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [reasoningMode, setReasoningMode] = useState(false);
-  const [webSearch, setWebSearch] = useState(false);
-  const [imageGenerationMode, setImageGenerationMode] = useState(false);
-  const [modesLoaded, setModesLoaded] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);  const [modesLoaded, setModesLoaded] = useState(false);
   const [uiPreferences, setUiPreferences] = useState<Record<string, string | boolean>>({});
   const [sourcePanel, setSourcePanel] = useState<{ sources: NonNullable<ChatMessage["sources"]>; selectedId?: number } | null>(null);
   const [reasoningPanel, setReasoningPanel] = useState<string | null>(null);
@@ -203,9 +223,7 @@ export default function ChatApp({ user }: Props) {
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = input.trim();
-    const generateImage = imageGenerationMode || /그려\s*줘|이미지(를)?\s*(만들어|생성해|그려\s*줘)|그림(을)?\s*(만들어|그려\s*줘)|그림으로\s*(설명|보여\s*줘)|시각적으로\s*(보여\s*줘|설명해\s*줘)|\b(generate|create|draw)\s+(an?\s+)?(image|picture|illustration)\b/i.test(prompt);
     if ((!prompt && !attachments.length) || loading) return;
-    if (generateImage && attachments.length) { setNotice("이미지 생성 요청에는 파일 첨부를 함께 사용할 수 없어요."); return; }
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
     const attachmentContext = attachments.filter(a => a.kind !== "image").map(a => "[첨부 파일" + (uiPreferences.fileNames === false ? "" : ": " + a.name) + "]\n" + (uiPreferences.fileContext === false ? "파일 내용 참고가 꺼져 있습니다." : (a.extracted || "텍스트를 추출하지 못했습니다."))).join("\n\n");
     const content = [prompt.slice(0, 2500) || (attachments.some(a => a.kind === "image") ? "첨부한 이미지를 분석하고 설명해 주세요." : ""), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
@@ -229,44 +247,21 @@ export default function ChatApp({ user }: Props) {
       contextBudget -= text.length;
     }
     compactMessages.reverse();
-    setMessages(nextMessages); setInput(uiPreferences.clearDraft === false ? prompt : ""); setAttachments([]); setLoading(true); setLoadingMessage(generateImage ? "이미지를 만들고 있어요…" : imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
+    setMessages(nextMessages); setInput(uiPreferences.clearDraft === false ? prompt : ""); setAttachments([]); setLoading(true); setLoadingMessage(imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
     try {
-      const response = await fetch(generateImage ? "/api/images/generate" : "/api/chat", {
+      const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(generateImage
-          ? { prompt }
-          : { messages: compactMessages, images: imageInputs, conversationId, reasoningMode, webSearch, customInstructions: localStorage.getItem("aura.ai.custom-instructions.v1") || "", preferences: (() => { try { return JSON.parse(localStorage.getItem("aura.ai.preferences.v1") || "{}"); } catch { return {}; } })() }),
+        body: JSON.stringify({ messages: compactMessages, images: imageInputs, conversationId, reasoningMode, webSearch, customInstructions: localStorage.getItem("aura.ai.custom-instructions.v1") || "", preferences: (() => { try { return JSON.parse(localStorage.getItem("aura.ai.preferences.v1") || "{}"); } catch { return {}; } })() }),
         cache: "no-store"
       });
       const responseBody = await response.text();
       let data: { jobId?: string; content?: string; image?: string; reasoningSummary?: string; conversationId?: string | null; persistenceWarning?: boolean; sources?: NonNullable<ChatMessage["sources"]>; webSearchAttempted?: boolean; error?: string } = {};
       try { data = JSON.parse(responseBody) as typeof data; }
       catch {
-        if (response.status === 504 || response.status === 524) throw new Error(generateImage ? "이미지 생성 시간이 초과됐어요. 잠시 후 다시 시도해 주세요." : "AI 답변 시간이 초과됐어요. 질문을 조금 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요. 입력 내용과 첨부 파일은 유지했어요.");
+        if (response.status === 504 || response.status === 524) throw new Error("AI 답변 시간이 초과됐어요. 질문을 조금 짧게 하거나 이미지 수를 줄여 다시 시도해 주세요. 입력 내용과 첨부 파일은 유지했어요.");
         throw new Error("서버 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.");
       }
-      if (generateImage) {
-        if (!response.ok || !data.jobId) throw new Error(data.error || "로컬 이미지 작업을 시작하지 못했어요.");
-        setLoadingMessage("Aura 로컬 이미지 모델을 준비하고 있어요…");
-        let generatedImage = "";
-        for (let attempt = 0; attempt < 240; attempt++) {
-          await new Promise(resolve => window.setTimeout(resolve, 2500));
-          const imageStatusResponse = await fetch("/api/images/status?jobId=" + encodeURIComponent(data.jobId), { cache: "no-store" });
-          const imageStatus = await imageStatusResponse.json() as { status?: string; image?: string; error?: string };
-          if (!imageStatusResponse.ok) throw new Error(imageStatus.error || "로컬 이미지 작업 상태를 확인하지 못했어요.");
-          if (imageStatus.status === "error") throw new Error(imageStatus.error || "로컬 이미지 생성에 실패했어요.");
-          if (imageStatus.status === "completed" && imageStatus.image) {
-            generatedImage = imageStatus.image;
-            break;
-          }
-          if (attempt === 5) setLoadingMessage("Aura가 PC의 그래픽카드로 이미지를 만들고 있어요…");
-          if (attempt === 60) setLoadingMessage("이미지 생성 중이에요. 저전력 GPU라 시간이 조금 걸릴 수 있어요…");
-        }
-        if (!generatedImage) throw new Error("이미지 생성 시간이 너무 오래 걸렸어요. 로컬 AI 서버 상태를 확인해 주세요.");
-        data.image = generatedImage;
-        data.jobId = undefined;
-        data.content = "![Aura가 생성한 이미지](" + generatedImage + ")\n\nAura 로컬 이미지 모델로 생성했어요.";
-      } else if (!response.ok || (!data.jobId && !data.content)) throw new Error(data.error || "AI 작업을 시작하지 못했어요.");
+      if (!response.ok || (!data.jobId && !data.content)) throw new Error(data.error || "AI 작업을 시작하지 못했어요.");
       if (data.jobId) {
         while (true) {
           await new Promise(resolve => window.setTimeout(resolve, 1400));
@@ -354,11 +349,10 @@ export default function ChatApp({ user }: Props) {
         <div className="composer-wrap">
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14}/></button></div>}
           {attachments.length > 0 && <div className="attachment-tray">{attachments.map(a=><div className="attachment-chip" key={a.id}>{a.preview ? <Image src={a.preview} alt="" width={34} height={34} unoptimized/> : a.kind === "text" ? <FileText size={18}/> : <FileIcon size={18}/>}<span><strong>{a.name}</strong><small>{a.status === "processing" ? "파일 준비 중…" : a.status === "error" ? "분석 실패" : a.extracted ? "분석 완료" : "첨부됨"}</small></span><button onClick={() => removeAttachment(a.id)} aria-label="첨부 제거"><X size={14}/></button></div>)}</div>}
-          {imageGenerationMode && <div className="image-generation-banner"><ImageIcon size={14}/> 이미지 생성 모드 · 설명을 입력하면 새 이미지를 만들어요</div>}
           <form className="composer" onSubmit={event => void sendMessage(event)}>
-            <textarea ref={inputRef} value={input} onChange={event => setInput(event.target.value)} onKeyDown={onKeyDown} placeholder={imageGenerationMode ? "생성할 이미지를 설명해 주세요" : "Aura에게 메시지 보내기"} rows={1} maxLength={12000} aria-label="메시지 입력"/>
+            <textarea ref={inputRef} value={input} onChange={event => setInput(event.target.value)} onKeyDown={onKeyDown} placeholder="Aura에게 메시지 보내기" rows={1} maxLength={12000} aria-label="메시지 입력"/>
             <div className="composer-bottom">
-              <div className="composer-tools"><div className="composer-tool-wrap"><button className="composer-tool" type="button" aria-label="첨부 및 도구" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}><Plus size={19}/></button>{toolsOpen && <div className="composer-popover"><button type="button" onClick={() => fileRef.current?.click()}><UploadCloud size={17}/><span><strong>파일 업로드</strong><small>이미지, 문서, 코드 파일 선택</small></span></button><button type="button" onClick={() => { setImageGenerationMode(v => !v); setToolsOpen(false); }}><ImageIcon size={17}/><span><strong>이미지 생성</strong><small>설명을 바탕으로 새 이미지 만들기</small></span><span className={`toggle-dot ${imageGenerationMode ? "on" : ""}`}/></button><button type="button" onClick={() => { setReasoningMode(v => !v); setToolsOpen(false); }}><Brain size={17}/><span><strong>추론 요약 표시</strong><small>핵심 접근 방식과 판단 근거를 요약</small></span><span className={`toggle-dot ${reasoningMode ? "on" : ""}`}/></button><button type="button" onClick={() => { setWebSearch(v => !v); setToolsOpen(false); }}><Globe2 size={17}/><span><strong>웹 검색 사용</strong><small>이번 질문은 웹에서 직접 찾아봐요</small></span><span className={`toggle-dot ${webSearch ? "on" : ""}`}/></button></div>}</div><input ref={fileRef} hidden type="file" multiple accept="image/*,.txt,.md,.json,.csv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql" onChange={e => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }}/><span className="composer-hint">{user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span></div>
+              <div className="composer-tools"><div className="composer-tool-wrap"><button className="composer-tool" type="button" aria-label="첨부 및 도구" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}><Plus size={19}/></button>{toolsOpen && <div className="composer-popover"><button type="button" onClick={() => fileRef.current?.click()}><UploadCloud size={17}/><span><strong>파일 업로드</strong><small>이미지, 문서, 코드 파일 선택</small></span></button><button type="button" onClick={() => { setReasoningMode(v => !v); setToolsOpen(false); }}><Brain size={17}/><span><strong>추론 요약 표시</strong><small>핵심 접근 방식과 판단 근거를 요약</small></span><span className={`toggle-dot ${reasoningMode ? "on" : ""}`}/></button><button type="button" onClick={() => { setWebSearch(v => !v); setToolsOpen(false); }}><Globe2 size={17}/><span><strong>웹 검색 사용</strong><small>이번 질문은 웹에서 직접 찾아봐요</small></span><span className={`toggle-dot ${webSearch ? "on" : ""}`}/></button></div>}</div><input ref={fileRef} hidden type="file" multiple accept="image/*,.txt,.md,.json,.csv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql" onChange={e => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }}/><span className="composer-hint">{user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span></div>
               <button className="send-button" type="submit" disabled={(!input.trim() && !attachments.length) || loading || attachments.some(a => a.status === "processing")} aria-label="메시지 전송">{loading ? <LoaderCircle size={18} className="spin"/> : <ArrowUp size={19}/>}</button>
             </div>
           </form>
