@@ -35,39 +35,12 @@ const worker = {
       }
     };
     if (url.pathname === "/health" && request.method === "GET") {
-      return respond({ status: "ok", provider: "cloudflare-workers-ai", textModel: env.AURA_LORA_NAME ? "mistral-7b-lora" : "gpt-oss-20b", imageProvider: "moondream-3.1 + flux-1-schnell", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
+      return respond({ status: "ok", provider: "cloudflare-workers-ai", textModel: env.AURA_LORA_NAME ? "mistral-7b-lora" : "gpt-oss-20b", imageAnalysisProvider: "moondream-3.1", imageGenerationProvider: "local-aura-model", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
-    if (!["/v1/chat/completions", "/v1/images/generations"].includes(url.pathname) || request.method !== "POST") return respond({ error: "Not found" }, 404);
+    if (url.pathname !== "/v1/chat/completions" || request.method !== "POST") return respond({ error: "Not found" }, 404);
     if (request.headers.get("authorization") !== "Bearer " + env.AURA_GATEWAY_SECRET) return respond({ error: "Unauthorized" }, 401);
     let body;
     try { body = await request.json(); } catch { return respond({ error: "Invalid JSON" }, 400); }
-    if (url.pathname === "/v1/images/generations") {
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 1200) : "";
-      if (!prompt) return respond({ error: "A prompt is required" }, 400);
-      try {
-        const generated = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-          prompt,
-          width: 512,
-          height: 512,
-          num_steps: 4
-        });
-        const rawImage = generated?.image ?? generated;
-        const bytes = rawImage instanceof Uint8Array
-          ? rawImage
-          : rawImage instanceof ArrayBuffer
-            ? new Uint8Array(rawImage)
-            : null;
-        if (!bytes?.byteLength) throw new Error("Image model returned no image bytes");
-        let binary = "";
-        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-          binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-        }
-        return respond({ image: "data:image/png;base64," + btoa(binary), model: "@cf/black-forest-labs/flux-1-schnell" });
-      } catch (error) {
-        console.error("Workers AI image generation failure", error?.message || "unknown");
-        return respond({ error: "Image generation is temporarily unavailable" }, 502);
-      }
-    }
     if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 25) return respond({ error: "Invalid messages" }, 400);
 
     const nestedImages = body.messages.flatMap(message => Array.isArray(message.images) ? message.images.slice(0, 8) : []);
@@ -164,9 +137,26 @@ const worker = {
     };
     if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME;
     try {
-      const result = await env.AI.run(model, options);
-      let content = typeof result.response === "string" ? result.response : result.choices?.[0]?.message?.content;
-      if (typeof content !== "string" || !content.trim()) return respond({ error: "Empty model response" }, 502);
+      let result;
+      let content = "";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const attemptOptions = attempt === 0
+            ? options
+            : { ...options, max_tokens: Math.min(options.max_tokens, 700), temperature: 0.2 };
+          result = await env.AI.run(model, attemptOptions);
+          const candidate = typeof result?.response === "string" ? result.response : result?.choices?.[0]?.message?.content;
+          if (typeof candidate === "string" && candidate.trim()) {
+            content = candidate.trim();
+            break;
+          }
+          console.warn("Workers AI returned empty text; retry", attempt + 1, "resultKeys", Object.keys(result || {}).join(","));
+        } catch (error) {
+          console.warn("Workers AI inference attempt failed", attempt + 1, error?.message || "unknown");
+          if (attempt === 1) throw error;
+        }
+      }
+      if (!content) return respond({ error: "Empty model response" }, 502);
       const latestUserText = messages.filter(message => message.role === "user").slice(-1).map(message => message.content).join(" ");
       const explicitlyRequestsEnglish = /(영어로|영문으로|in english|translate into english)/i.test(latestUserText);
       if (/[가-힣]/.test(latestUserText) && !explicitlyRequestsEnglish) {
