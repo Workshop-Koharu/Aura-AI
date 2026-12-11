@@ -3,6 +3,41 @@ const worker = {
     const url = new URL(request.url);
     const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
     const respond = (data, status = 200) => new Response(JSON.stringify(data), { status, headers });
+    const extractGeneratedText = (result) => {
+      const visited = new Set();
+      const preferredKeys = ["text", "value", "content", "parts", "segments", "output_text", "generated_text", "answer", "response", "output", "data", "items", "choices", "message", "result", "completion"];
+      const visit = (value, depth = 0) => {
+        if (typeof value === "string") return value.trim();
+        if (!value || typeof value !== "object" || depth > 8 || visited.has(value)) return "";
+        visited.add(value);
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            const found = visit(item, depth + 1);
+            if (found) return found;
+          }
+          return "";
+        }
+        const keys = [...preferredKeys, ...Object.keys(value).filter(key => !preferredKeys.includes(key))];
+        for (const key of keys) {
+          if (/^(reasoning|reasoning_content|analysis|thinking|prompt|messages)$/i.test(key)) continue;
+          if (Object.prototype.hasOwnProperty.call(value, key)) {
+            const found = visit(value[key], depth + 1);
+            if (found) return found;
+          }
+        }
+        return "";
+      };
+      const choices = result?.choices || result?.result?.choices;
+      const messageContent = choices?.[0]?.message?.content;
+      const extractedContent = visit(messageContent);
+      if (extractedContent) return extractedContent;
+      const direct = [result?.response, result?.result?.response, result?.output_text, result?.result?.output_text];
+      for (const item of direct) {
+        const found = visit(item);
+        if (found) return found;
+      }
+      return visit(result);
+    };
     const looksIncomplete = (value) => {
       const text = String(value || "").trim();
       const finalChar = text.slice(-1);
@@ -28,14 +63,14 @@ const worker = {
         };
         if (env.AURA_LORA_NAME) retryOptions.lora = env.AURA_LORA_NAME;
         const retry = await env.AI.run(modelName, retryOptions);
-        const answer = typeof retry?.response === "string" ? retry.response.trim() : retry?.choices?.[0]?.message?.content;
+        const answer = extractGeneratedText(retry);
         return typeof answer === "string" && answer.trim().length >= 40 && !looksIncomplete(answer) ? answer.trim() : draft;
       } catch {
         return draft;
       }
     };
     if (url.pathname === "/health" && request.method === "GET") {
-      return respond({ status: "ok", provider: "cloudflare-workers-ai", textModel: env.AURA_LORA_NAME ? "mistral-7b-lora" : "gpt-oss-20b", imageAnalysisProvider: "moondream-3.1", imageGenerationProvider: "local-aura-model", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
+      return respond({ status: "ok", provider: "cloudflare-workers-ai", textModel: env.AURA_LORA_NAME ? "mistral-7b-lora" : "gpt-oss-20b", fallbackTextModel: "llama-3.1-8b-instruct", imageAnalysisProvider: "moondream-3.1", imageGenerationProvider: "local-aura-model", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
     if (url.pathname !== "/v1/chat/completions" || request.method !== "POST") return respond({ error: "Not found" }, 404);
     if (request.headers.get("authorization") !== "Bearer " + env.AURA_GATEWAY_SECRET) return respond({ error: "Unauthorized" }, 401);
@@ -86,7 +121,7 @@ const worker = {
         if (env.AURA_LORA_NAME) synthesisOptions.lora = env.AURA_LORA_NAME;
         const synthesisModel = env.AURA_LORA_NAME ? "@cf/mistral/mistral-7b-instruct-v0.2-lora" : "@cf/openai/gpt-oss-20b";
         const polished = await env.AI.run(synthesisModel, synthesisOptions);
-        let content = typeof polished?.response === "string" ? polished.response.trim() : "";
+        let content = extractGeneratedText(polished);
         if (!content) throw new Error("Vision response synthesis failed");
         const explicitlyRequestsEnglish = /(영어로|영문으로|in english|translate into english)/i.test(userQuestion);
         if (/[가-힣]/.test(userQuestion) && !explicitlyRequestsEnglish) {
@@ -125,6 +160,7 @@ const worker = {
     }
 
     const model = env.AURA_LORA_NAME ? "@cf/mistral/mistral-7b-instruct-v0.2-lora" : "@cf/openai/gpt-oss-20b";
+    const fallbackModel = "@cf/meta/llama-3.1-8b-instruct";
     const messages = body.messages.map(message => ({
       role: ["system", "user", "assistant"].includes(message.role) ? message.role : "user",
       content: String(message.content || "").slice(0, 10000)
@@ -135,17 +171,18 @@ const worker = {
       temperature: 0.3,
       top_p: 0.85
     };
-    if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME;
+    if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME; else options.reasoning = "low";
     try {
       let result;
       let content = "";
+      let responseModel = model;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const attemptOptions = attempt === 0
             ? options
             : { ...options, max_tokens: Math.min(options.max_tokens, 700), temperature: 0.2 };
           result = await env.AI.run(model, attemptOptions);
-          const candidate = typeof result?.response === "string" ? result.response : result?.choices?.[0]?.message?.content;
+          const candidate = extractGeneratedText(result);
           if (typeof candidate === "string" && candidate.trim()) {
             content = candidate.trim();
             break;
@@ -153,7 +190,26 @@ const worker = {
           console.warn("Workers AI returned empty text; retry", attempt + 1, "resultKeys", Object.keys(result || {}).join(","));
         } catch (error) {
           console.warn("Workers AI inference attempt failed", attempt + 1, error?.message || "unknown");
-          if (attempt === 1) throw error;
+        }
+      }
+      if (!content && !env.AURA_LORA_NAME) {
+        try {
+          console.warn("Primary text model returned no answer; trying low-cost fallback model");
+          result = await env.AI.run(fallbackModel, {
+            messages,
+            max_tokens: Math.min(options.max_tokens, 800),
+            temperature: 0.2,
+            top_p: 0.8
+          });
+          const fallbackCandidate = extractGeneratedText(result);
+          if (typeof fallbackCandidate === "string" && fallbackCandidate.trim()) {
+            content = fallbackCandidate.trim();
+            responseModel = fallbackModel;
+          } else {
+            console.error("Fallback text model returned empty output", Object.keys(result || {}).join(","));
+          }
+        } catch (error) {
+          console.error("Fallback text model failed", error?.message || "unknown");
         }
       }
       if (!content) return respond({ error: "Empty model response" }, 502);
@@ -184,7 +240,7 @@ const worker = {
       return respond({
         id: "chatcmpl-" + crypto.randomUUID(),
         object: "chat.completion",
-        model: env.AURA_LORA_NAME ? "aura-mistral-7b" : "aura-gpt-oss-20b",
+        model: env.AURA_LORA_NAME ? "aura-mistral-7b" : responseModel === fallbackModel ? "aura-llama-3.1-8b-fallback" : "aura-gpt-oss-20b",
         choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
         usage: result.usage || null
       });
