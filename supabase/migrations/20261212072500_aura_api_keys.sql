@@ -13,11 +13,7 @@ grant update(revoked_at) on public.aura_api_keys to authenticated;
 create policy "Users can view their own Aura API keys" on public.aura_api_keys for select to authenticated using ((select auth.uid())=user_id);
 create policy "Users can create their own Aura API keys" on public.aura_api_keys for insert to authenticated with check ((select auth.uid())=user_id);
 create policy "Users can revoke their own Aura API keys" on public.aura_api_keys for update to authenticated using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
-create or replace function public.verify_aura_api_key(p_key_hash text) returns boolean language plpgsql volatile security definer set search_path='' as $$
-begin
- update public.aura_api_keys set last_used_at=now() where key_hash=p_key_hash and revoked_at is null;
- return found;
-end;
-$$;
-revoke all on function public.verify_aura_api_key(text) from public;
-grant execute on function public.verify_aura_api_key(text) to anon,authenticated;
+grant select(id,key_hash) on public.aura_api_keys to anon;
+grant update(last_used_at) on public.aura_api_keys to anon;
+create policy "Anon can verify an Aura API key hash" on public.aura_api_keys for select to anon using (revoked_at is null and key_hash=coalesce((current_setting('request.headers',true)::jsonb->>'x-aura-key-hash'),''));
+create policy "Anon can update last used for matching Aura key" on public.aura_api_keys for update to anon using (revoked_at is null and key_hash=coalesce((current_setting('request.headers',true)::jsonb->>'x-aura-key-hash'),'')) with check (revoked_at is null and key_hash=coalesce((current_setting('request.headers',true)::jsonb->>'x-aura-key-hash'),''));
