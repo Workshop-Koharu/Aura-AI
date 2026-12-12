@@ -176,6 +176,28 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
   }
 }
 
+function parseDuckDuckGoHtml(html: string): WebSource[] {
+  const blocks = html.match(/<div\b[^>]*class=["'][^"']*result[^"']*["'][\s\S]*?(?=<div\b[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
+  const results: WebSource[] = [];
+  for (const block of blocks) {
+    const link = /<a\b(?=[^>]*class=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    let url = decodeXml(link[1]);
+    try {
+      const parsed = new URL(url);
+      const redirect = parsed.searchParams.get("uddg");
+      if (redirect && /^https:\/\//i.test(redirect)) url = redirect;
+    } catch { /* retain result URL */ }
+    if (!/^https:\/\//i.test(url) || results.some(item => item.url === url)) continue;
+    const title = cleanText(link[2]);
+    const snippet = cleanText(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] ?? "");
+    let domain = "Search result";
+    try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep fallback */ }
+    if (title) results.push({ id: 0, title: title.slice(0, 240), url, snippet: snippet.slice(0, 900), domain });
+  }
+  return results;
+}
+
 export async function searchWeb(query: string): Promise<WebSource[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!normalized) return [];
@@ -191,11 +213,12 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
     : [...new Set([normalized, coreQuery, ...latinAliases, '"' + coreQuery + '"'])];
   const candidates: WebSource[] = [];
   const urls = queries.flatMap(searchQuery => [
-    { url: "https://www.bing.com/search?q=" + encodeURIComponent(searchQuery), kind: "html" as const },
+    { url: "https://www.bing.com/search?q=" + encodeURIComponent(searchQuery), kind: "bing" as const },
+    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(searchQuery), kind: "ddg" as const },
     ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
   ]);
   const responses = await Promise.allSettled(urls.map(item => fetch(item.url, {
-    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", Accept: item.kind === "html" ? "text/html,application/xhtml+xml" : "application/rss+xml, application/xml, text/xml" },
+    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", Accept: item.kind === "rss" ? "application/rss+xml, application/xml, text/xml" : "text/html,application/xhtml+xml" },
     cache: "no-store", signal: AbortSignal.timeout(6500)
   })));
   for (let index = 0; index < responses.length; index++) {
@@ -203,20 +226,20 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
     if (response.status !== "fulfilled" || !response.value.ok) continue;
     try {
       const body = (await response.value.text()).slice(0, 1_500_000);
-      const parsed = urls[index].kind === "html" ? parseBingHtml(body) : parseFeed(body);
+      const parsed = urls[index].kind === "bing" ? parseBingHtml(body) : urls[index].kind === "ddg" ? parseDuckDuckGoHtml(body) : parseFeed(body);
       for (const source of parsed) if (!candidates.some(item => item.url === source.url)) candidates.push(source);
     } catch { /* skip malformed search responses */ }
   }
   const minimum = rosterIntent ? 0.18 : terms.length <= 2 ? 0.28 : 0.24;
   const candidatesToEnrich = candidates
-    .filter(source => matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
+    .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
     .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
     .filter(item => item.score >= Math.max(0.08, minimum - 0.12))
     .sort((a, b) => b.score - a.score)
     .slice(0, rosterIntent ? 12 : 8);
   const enriched = await Promise.all(candidatesToEnrich.map(item => enrichSource(item.source)));
   return enriched
-    .filter(source => matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
+    .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
     .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
     .filter(item => item.score >= minimum)
     .sort((a, b) => b.score - a.score)

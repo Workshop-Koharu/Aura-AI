@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
-const MODEL_INPUT_BUDGET = 5_200;
+const MODEL_INPUT_BUDGET = 18_000;
 
 function endpointUrl(value: string) {
   const base = value.trim().replace(/\/+$/, "");
@@ -121,10 +121,10 @@ export async function POST(request: Request) {
   const endpointMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
   let remaining = MODEL_INPUT_BUDGET;
 
-  for (const item of messages.slice(-23).reverse()) {
+  for (const item of messages.slice(-32).reverse()) {
     if (remaining <= 0) break;
 
-    const content = item.content.slice(-Math.min(remaining, 4_000));
+    const content = item.content.slice(-Math.min(remaining, 12_000));
     endpointMessages.push({ role: item.role, content });
     remaining -= content.length;
   }
@@ -265,11 +265,12 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
       body: JSON.stringify({
-        model: "aura-mistral-7b",
+        model: "aura",
         messages: endpointMessages,
         images: imagePayloads,
+        reasoning: record.reasoningMode === true || preferences.reasoning === true || preferences.showSteps === true,
         max_tokens: imagePayloads.length ? 900 : (
-          length === "짧게" ? 384 : length === "자세히" ? 1200 : length === "아주 자세히" ? 1500 : 1000
+          length === "짧게" ? 768 : length === "자세히" ? 6144 : length === "아주 자세히" ? 8192 : 4096
         ),
         temperature: 0.35,
         top_p: 0.85,
@@ -279,12 +280,12 @@ export async function POST(request: Request) {
     });
     if (!upstream.ok) {
       const upstreamDetail = await upstream.text().catch(() => "unreadable upstream response");
-      console.error("[chat] Workers AI upstream error", upstream.status, upstreamDetail.slice(0, 500));
+      console.error("[chat] Aura inference upstream error", upstream.status, upstreamDetail.slice(0, 500));
       const message = upstream.status === 429
-        ? "Workers AI 무료 사용량 한도에 도달했어요. 사용량이 초기화된 뒤 다시 시도해 주세요."
+        ? "Aura 요청 한도에 도달했어요. 잠시 후 다시 시도해 주세요."
         : upstream.status === 401
           ? "AI 서버 인증 설정을 확인해야 해요."
-          : "Workers AI에서 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
+          : "Aura가 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
       return json({ error: message }, upstream.status === 429 ? 429 : 502);
     }
     const payload = await upstream.json() as {
@@ -294,7 +295,7 @@ export async function POST(request: Request) {
     console.info("[chat] inference route", payload.model || "unknown", "imageCount", imagePayloads.length);
     const generated = payload.choices?.[0]?.message?.content;
     if (typeof generated !== "string" || !generated.trim()) {
-      return json({ error: "Workers AI가 빈 답변을 반환했습니다." }, 502);
+      return json({ error: "Aura가 빈 답변을 반환했습니다. 다시 시도해 주세요." }, 502);
     }
 let finalGenerated = generated;
     const analysisOnly = /^\s*#{1,3}\s*(?:풀이\s*및\s*검증|추론\s*요약|검증\s*요약|분석)\b/i.test(finalGenerated)
@@ -306,10 +307,10 @@ let finalGenerated = generated;
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
           body: JSON.stringify({
-            model: "aura-mistral-7b",
+            model: "aura",
             messages: [...endpointMessages, { role: "assistant", content: finalGenerated }, { role: "user", content: "방금 응답은 질문에 대한 답이 아니라 풀이 요약만 포함하고 있습니다. 원래 질문에 직접 답하는 완성된 답변을 지금 작성하세요. 첫 문장에 핵심 답을 말하고 필요한 설명을 이어 쓰세요. 출처 목록이나 풀이 과정만 나열하고 끝내지 마세요. 내부 추론은 공개하지 마세요." }],
             images: imagePayloads,
-            max_tokens: length === "짧게" ? 384 : 1200,
+            max_tokens: length === "짧게" ? 768 : 4096,
             temperature: 0.2,
             top_p: 0.8
           }),
@@ -336,7 +337,7 @@ let finalGenerated = generated;
     }, 200);
   } catch (error) {
     const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    console.error("[chat] model job submission failed", timeout ? "timeout" : "connection_error");
+    console.error("[chat] Aura inference request failed", timeout ? "timeout" : "connection_error");
     return json({ error: timeout ? "AI 서버에 작업을 전달하는 시간이 초과됐어요." : "AI 서버에 연결할 수 없습니다." }, 502);
   }
 }

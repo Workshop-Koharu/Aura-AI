@@ -60,7 +60,7 @@ const worker = {
         ];
         const retryOptions = {
           messages: retryMessages,
-          max_tokens: Math.min(1500, Math.max(256, Number(maxTokens) || 900)),
+          max_tokens: Math.min(3072, Math.max(512, Number(maxTokens) || 2048)),
           temperature: 0.15,
           top_p: 0.8
         };
@@ -73,7 +73,7 @@ const worker = {
       }
     };
     if (url.pathname === "/health" && request.method === "GET") {
-      return respond({ status: "ok", provider: "cloudflare-workers-ai", textModel: env.AURA_LORA_NAME ? "mistral-7b-lora" : "gpt-oss-20b", fallbackTextModel: "llama-3.1-8b-instruct", imageAnalysisProvider: "moondream-3.1", imageGenerationProvider: "local-aura-model", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
+      return respond({ status: "ok", provider: "aura-ai-inference", textModel: env.AURA_LORA_NAME ? "aura-lora" : "aura", fallbackTextModel: "llama-3.1-8b-instruct", imageAnalysisProvider: "moondream-3.1", imageGenerationProvider: "local-aura-model", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
     if (url.pathname !== "/v1/chat/completions" || request.method !== "POST") return respond({ error: "Not found" }, 404);
     if (request.headers.get("authorization") !== "Bearer " + env.AURA_GATEWAY_SECRET) return respond({ error: "Unauthorized" }, 401);
@@ -117,7 +117,7 @@ const worker = {
         ];
         const synthesisOptions = {
           messages: synthesisMessages,
-          max_tokens: Math.min(1000, Math.max(256, Number(body.max_tokens) || 900)),
+          max_tokens: Math.min(2048, Math.max(512, Number(body.max_tokens) || 1536)),
           temperature: 0.15,
           top_p: 0.85
         };
@@ -157,8 +157,8 @@ const worker = {
           usage: null
         });
       } catch (error) {
-        console.error("Workers AI vision failure", error?.message || "unknown");
-        return respond({ error: "Vision model unavailable" }, 502);
+        console.error("Aura vision inference failure", error?.message || "unknown");
+        return respond({ error: "Aura image analysis is temporarily unavailable" }, 502);
       }
     }
 
@@ -170,11 +170,11 @@ const worker = {
     }));
     const options = {
       messages,
-      max_tokens: Math.min(1500, Math.max(128, Number(body.max_tokens) || 1000)),
-      temperature: 0.3,
-      top_p: 0.85
+      max_tokens: Math.min(4096, Math.max(256, Number(body.max_tokens) || 3072)),
+      temperature: 0.45,
+      top_p: 0.9
     };
-    if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME; else options.reasoning = "low";
+    if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME; else options.reasoning = body.reasoning === true ? "high" : "low";
     try {
       let result;
       let content = "";
@@ -190,18 +190,18 @@ const worker = {
             content = candidate.trim();
             break;
           }
-          console.warn("Workers AI returned empty text; retry", attempt + 1, "resultKeys", Object.keys(result || {}).join(","));
+          console.warn("Aura returned empty text; retry", attempt + 1, "resultKeys", Object.keys(result || {}).join(","));
         } catch (error) {
-          console.warn("Workers AI inference attempt failed", attempt + 1, error?.message || "unknown");
+          console.warn("Aura inference attempt failed", attempt + 1, error?.message || "unknown");
         }
       }
       const latestQuestion = messages.filter(message => message.role === "user").slice(-1)[0]?.content || "";
-      const shortAnswer = content.trim().length < 12 && latestQuestion.trim().length > 12;
+      const shortAnswer = content.trim().length < 18 && latestQuestion.trim().length > 24;
       if (shortAnswer) {
-        console.warn("Workers AI returned an implausibly short answer; trying fallback model");
+        console.warn("Aura returned an implausibly short answer; trying fallback model");
         content = "";
       }
-      if (!content && !env.AURA_LORA_NAME) {
+      if (!content) {
         try {
           console.warn("Primary text model returned no answer; trying low-cost fallback model");
           result = await env.AI.run(fallbackModel, {
@@ -221,7 +221,7 @@ const worker = {
           console.error("Fallback text model failed", error?.message || "unknown");
         }
       }
-      if (!content) return respond({ error: "Empty model response" }, 502);
+      if (!content) return respond({ error: "Aura returned an empty response" }, 502);
       const latestUserText = messages.filter(message => message.role === "user").slice(-1).map(message => message.content).join(" ");
       const explicitlyRequestsEnglish = /(영어로|영문으로|in english|translate into english)/i.test(latestUserText);
       if (/[가-힣]/.test(latestUserText) && !explicitlyRequestsEnglish) {
@@ -254,8 +254,8 @@ const worker = {
         usage: result.usage || null
       });
     } catch (error) {
-      console.error("Workers AI text failure", error?.message || "unknown");
-      return respond({ error: "Workers AI unavailable" }, 502);
+      console.error("Aura text inference failure", error?.message || "unknown");
+      return respond({ error: "Aura inference is temporarily unavailable" }, 502);
     }
   }
 };

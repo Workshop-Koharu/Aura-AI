@@ -163,6 +163,13 @@ export default function ChatApp({ user }: Props) {
     if (uiPreferences.smoothScroll !== false) bottomRef.current?.scrollIntoView({ behavior: uiPreferences.reduceMotion === true ? "auto" : "smooth", block: "end" });
   }, [messages, loading, uiPreferences]);
 
+  useEffect(() => {
+    const element = inputRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = Math.min(element.scrollHeight, 220) + "px";
+  }, [input]);
+
   useEffect(() => { if (sourcePanel?.selectedId) document.getElementById(`aura-source-${sourcePanel.selectedId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [sourcePanel]);
 
   const startNewChat = () => {
@@ -226,7 +233,7 @@ export default function ChatApp({ user }: Props) {
     if ((!prompt && !attachments.length) || loading) return;
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
     const attachmentContext = attachments.filter(a => a.kind !== "image").map(a => "[첨부 파일" + (uiPreferences.fileNames === false ? "" : ": " + a.name) + "]\n" + (uiPreferences.fileContext === false ? "파일 내용 참고가 꺼져 있습니다." : (a.extracted || "텍스트를 추출하지 못했습니다."))).join("\n\n");
-    const content = [prompt.slice(0, 2500) || (attachments.some(a => a.kind === "image") ? "첨부한 이미지를 분석하고 설명해 주세요." : ""), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 6000);
+    const content = [prompt.slice(0, 12000) || (attachments.some(a => a.kind === "image") ? "첨부한 이미지를 분석하고 설명해 주세요." : ""), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 14000);
     let imageInputs: Array<{ data: string; mimeType: string }> = [];
     try {
       imageInputs = await Promise.all(attachments.filter(item => item.kind === "image").map(item => prepareImage(item.file)));
@@ -238,7 +245,7 @@ export default function ChatApp({ user }: Props) {
     const submittedMessage = newMessage("user", content);
     submittedMessage.imagePreviews = imageInputs.map(image => "data:image/png;base64," + image.data);
     const nextMessages = [...messages, submittedMessage];
-    let contextBudget = 6000;
+    let contextBudget = 16_000;
     const compactMessages: Array<{ role: ChatMessage["role"]; content: string }> = [];
     for (const item of nextMessages.slice(-24).reverse()) {
       if (contextBudget <= 0) break;
@@ -247,7 +254,7 @@ export default function ChatApp({ user }: Props) {
       contextBudget -= text.length;
     }
     compactMessages.reverse();
-    setMessages(nextMessages); setInput(uiPreferences.clearDraft === false ? prompt : ""); setAttachments([]); setLoading(true); setLoadingMessage(imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
+    setMessages(nextMessages); setInput(uiPreferences.clearDraft === false ? prompt : ""); if (inputRef.current) inputRef.current.style.height = "auto"; setAttachments([]); setLoading(true); setLoadingMessage(imageInputs.length ? "이미지를 분석하고 있어요. 이미지 복잡도에 따라 시간이 걸릴 수 있어요." : "답변을 작성하고 있어요…"); setNotice(""); setToolsOpen(false);
     try {
       const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -350,7 +357,7 @@ export default function ChatApp({ user }: Props) {
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14}/></button></div>}
           {attachments.length > 0 && <div className="attachment-tray">{attachments.map(a=><div className="attachment-chip" key={a.id}>{a.preview ? <Image src={a.preview} alt="" width={34} height={34} unoptimized/> : a.kind === "text" ? <FileText size={18}/> : <FileIcon size={18}/>}<span><strong>{a.name}</strong><small>{a.status === "processing" ? "파일 준비 중…" : a.status === "error" ? "분석 실패" : a.extracted ? "분석 완료" : "첨부됨"}</small></span><button onClick={() => removeAttachment(a.id)} aria-label="첨부 제거"><X size={14}/></button></div>)}</div>}
           <form className="composer" onSubmit={event => void sendMessage(event)}>
-            <textarea ref={inputRef} value={input} onChange={event => setInput(event.target.value)} onKeyDown={onKeyDown} placeholder="Aura에게 메시지 보내기" rows={1} maxLength={12000} aria-label="메시지 입력"/>
+            <textarea ref={inputRef} value={input} onChange={event => { setInput(event.target.value); event.target.style.height = "auto"; event.target.style.height = Math.min(event.target.scrollHeight, 260) + "px"; }} onKeyDown={onKeyDown} placeholder="Aura에게 메시지 보내기" rows={1} maxLength={24000} aria-label="메시지 입력"/>
             <div className="composer-bottom">
               <div className="composer-tools"><div className="composer-tool-wrap"><button className="composer-tool" type="button" aria-label="첨부 및 도구" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}><Plus size={19}/></button>{toolsOpen && <div className="composer-popover"><button type="button" onClick={() => fileRef.current?.click()}><UploadCloud size={17}/><span><strong>파일 업로드</strong><small>이미지, 문서, 코드 파일 선택</small></span></button><button type="button" onClick={() => { setReasoningMode(v => !v); setToolsOpen(false); }}><Brain size={17}/><span><strong>추론 요약 표시</strong><small>핵심 접근 방식과 판단 근거를 요약</small></span><span className={`toggle-dot ${reasoningMode ? "on" : ""}`}/></button><button type="button" onClick={() => { setWebSearch(v => !v); setToolsOpen(false); }}><Globe2 size={17}/><span><strong>웹 검색 사용</strong><small>이번 질문은 웹에서 직접 찾아봐요</small></span><span className={`toggle-dot ${webSearch ? "on" : ""}`}/></button></div>}</div><input ref={fileRef} hidden type="file" multiple accept="image/*,.txt,.md,.json,.csv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql" onChange={e => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }}/><span className="composer-hint">{user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span></div>
               <button className="send-button" type="submit" disabled={(!input.trim() && !attachments.length) || loading || attachments.some(a => a.status === "processing")} aria-label="메시지 전송">{loading ? <LoaderCircle size={18} className="spin"/> : <ArrowUp size={19}/>}</button>
