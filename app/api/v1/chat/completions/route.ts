@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const reasoning = body.reasoning === true || body.reasoning_mode === true || body.reasoningMode === true;
+  const reasoning = body.reasoning !== false && body.reasoning_mode !== false && body.reasoningMode !== false;
   if (reasoning) messages.unshift({ role: "system", content: "추론 모드: 내부 사고 과정을 공개하지 말고, 답변을 먼저 제시한 뒤 핵심 근거와 접근 방식을 간결하게 설명하세요. 분석 요약만 출력하고 질문의 답을 빠뜨리지 마세요." });
 
   const endpoint = process.env.AURA_MODEL_API_URL;
