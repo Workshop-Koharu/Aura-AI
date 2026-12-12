@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   const base = endpoint.trim().replace(/\/+$/, "").replace(/\/(health|v1\/models)$/, "");
   const target = base.endsWith("/v1/chat/completions") || base.endsWith("/chat/completions") ? base : base + "/v1/chat/completions";
   const requestedTokens = Number(body.max_tokens ?? body.max_completion_tokens ?? 3072);
-  const maxTokens = Number.isFinite(requestedTokens) ? Math.min(Math.max(Math.floor(requestedTokens), 128), 8192) : 3072;
+  const maxTokens = Number.isFinite(requestedTokens) ? Math.min(Math.max(Math.floor(requestedTokens), 128), 4096) : 3072;
 
   try {
     const upstream = await fetch(target, {

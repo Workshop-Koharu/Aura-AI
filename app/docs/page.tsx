@@ -7,7 +7,7 @@ const nodeCode=`const response = await fetch("https://aura.koharu.live/api/v1/ch
   method: "POST",
   headers: { "Content-Type": "application/json",
     "Authorization": \`Bearer \${process.env.AURA_API_KEY}\` },
-  body: JSON.stringify({ model: "aura",
+  body: JSON.stringify({ model: "aura", reasoning: true, web_search: true,
     messages: [{ role: "user", content: "안녕, Aura!" }] })
 });
 if (!response.ok) throw new Error(\`Aura API: \${response.status}\`);
@@ -18,7 +18,7 @@ response = requests.post(
     "https://aura.koharu.live/api/v1/chat/completions",
     headers={"Authorization": f"Bearer {os.environ['AURA_API_KEY']}",
              "Content-Type": "application/json"},
-    json={"model":"aura","messages":[{"role":"user","content":"안녕, Aura!"}]},
+    json={"model":"aura","reasoning":True,"web_search":True,"messages":[{"role":"user","content":"안녕, Aura!"}]},
     timeout=60,
 )
 response.raise_for_status()
@@ -37,7 +37,7 @@ client.on("messageCreate", async (message) => {
       method: "POST",
       headers: { "Content-Type": "application/json",
         "Authorization": \`Bearer \${process.env.AURA_API_KEY}\` },
-      body: JSON.stringify({ model:"aura", messages:[{role:"user",content:prompt}] })
+      body: JSON.stringify({ model:"aura", reasoning:true, web_search:true, messages:[{role:"user",content:prompt}] })
     });
     if (!response.ok) throw new Error(\`API \${response.status}\`);
     const data = await response.json();
@@ -70,7 +70,7 @@ export default function DocsPage(){return <main className="docs-layout"><aside c
 <article className="docs-content"><header className="docs-topbar"><span>개발자 문서 <i>/</i> Aura API</span><nav><Link href="/api-keys">API 키 관리</Link><Link href="/">Aura로 돌아가기</Link></nav></header><div className="docs-article"><div className="docs-breadcrumb">AURA API <i>·</i> DOCUMENTATION</div><h1>Aura API 개발자 문서</h1><p className="docs-lead">어떤 앱과 서비스에서도 Aura의 AI를 연결하세요. API 키 하나로 간단하게 시작할 수 있습니다.</p><div className="docs-meta"><span><b/> API 운영</span><span>REST · JSON</span><span>OpenAI 호환 응답 형식</span></div>
 <section id="start" className="docs-section"><h2>시작하기</h2><p>Aura API는 HTTPS 기반 REST API입니다. Chat Completions 엔드포인트에 메시지를 보내면 Aura의 응답을 받을 수 있습니다.</p><div className="docs-callout"><ShieldCheck/><div><strong>먼저 API 키를 생성하세요</strong><p>API 사용에는 Aura 계정과 유효한 API 키가 필요합니다. 키가 없거나 잘못된 키는 인증 단계에서 거부됩니다.</p><Link href="/api-keys">API 키 만들기 →</Link></div></div><ol><li><Link href="/login">Aura 계정에 로그인</Link>합니다.</li><li><Link href="/api-keys">API 키 관리</Link>에서 키를 생성합니다.</li><li>키를 서버 환경 변수 <code>AURA_API_KEY</code>에 저장합니다.</li><li>아래 예제처럼 API를 호출합니다.</li></ol></section>
 <section id="authentication" className="docs-section"><h2>인증과 API 키</h2><p>모든 요청은 HTTP Bearer 인증을 사용합니다. Aura API 키는 <code>aura_live_</code> 접두사로 시작하며 <code>sk-</code> 형식은 사용하지 않습니다.</p><pre className="docs-inline-code">Authorization: Bearer aura_live_발급받은_키</pre><ul><li>로그인한 계정에서만 발급할 수 있습니다.</li><li>전체 키는 생성 시 한 번만 표시됩니다.</li><li>서버에는 SHA-256 해시만 저장됩니다.</li><li>폐기된 키와 임의로 만든 키는 인증되지 않습니다.</li><li>브라우저 코드나 공개 저장소에 키를 포함하지 마세요.</li></ul></section>
-<section id="endpoint" className="docs-section"><h2>API 엔드포인트</h2><div className="docs-endpoint"><b>POST</b><code>https://aura.koharu.live/api/v1/chat/completions</code></div><h3>요청 필드</h3><table className="docs-table"><thead><tr><th>필드</th><th>타입</th><th>설명</th></tr></thead><tbody><tr><td><code>model</code></td><td>string</td><td><code>aura</code></td></tr><tr><td><code>messages</code></td><td>array</td><td>role과 content를 가진 1~24개 메시지</td></tr><tr><td><code>max_tokens</code></td><td>number</td><td>선택, 최대 1800</td></tr><tr><td><code>temperature</code></td><td>number</td><td>선택, 0~1.5</td></tr></tbody></table><p>메시지 role은 <code>system</code>, <code>user</code>, <code>assistant</code>를 지원합니다. 메시지당 최대 12,000자, 전체 최대 24,000자입니다.</p><h3>응답 형식</h3><pre className="docs-inline-code">{`{
+<section id="endpoint" className="docs-section"><h2>API 엔드포인트</h2><div className="docs-endpoint"><b>POST</b><code>https://aura.koharu.live/api/v1/chat/completions</code></div><h3>요청 필드</h3><table className="docs-table"><thead><tr><th>필드</th><th>타입</th><th>설명</th></tr></thead><tbody><tr><td><code>model</code></td><td>string</td><td><code>aura</code></td></tr><tr><td><code>messages</code></td><td>array</td><td>role과 content를 가진 1~32개 메시지</td></tr><tr><td><code>max_tokens</code></td><td>number</td><td>선택, 최대 4096</td></tr><tr><td><code>temperature</code></td><td>number</td><td>선택, 0~1.2</td></tr><tr><td><code>reasoning</code></td><td>boolean</td><td>선택, 핵심 접근 방식 설명 활성화</td></tr><tr><td><code>web_search</code></td><td>boolean</td><td>선택, 웹 검색 및 출처 반환</td></tr><tr><td><code>top_p</code></td><td>number</td><td>선택, 0.1~1</td></tr></tbody></table><p>메시지 role은 <code>system</code>, <code>user</code>, <code>assistant</code>를 지원합니다. 메시지당 최대 16,000자, 전체 최대 48,000자입니다. <code>reasoning: true</code>로 답변의 핵심 근거 설명을 켜고, <code>web_search: true</code>로 웹 검색과 출처 반환을 요청할 수 있습니다.</p><h3>응답 형식</h3><pre className="docs-inline-code">{`{
   "id": "chatcmpl_...",
   "object": "chat.completion",
   "model": "aura",
