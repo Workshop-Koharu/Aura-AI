@@ -79,7 +79,7 @@ const worker = {
     if (request.headers.get("authorization") !== "Bearer " + env.AURA_GATEWAY_SECRET) return respond({ error: "Unauthorized" }, 401);
     let body;
     try { body = await request.json(); } catch { return respond({ error: "Invalid JSON" }, 400); }
-    if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 25) return respond({ error: "Invalid messages" }, 400);
+    if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 32) return respond({ error: "Invalid messages" }, 400);
 
     const nestedImages = body.messages.flatMap(message => Array.isArray(message.images) ? message.images.slice(0, 8) : []);
     const imageItems = Array.isArray(body.images) && body.images.length ? body.images.slice(0, 8) : nestedImages.slice(0, 8);
@@ -167,7 +167,7 @@ const worker = {
     const fallbackModel = "@cf/meta/llama-3.1-8b-instruct";
     const messages = body.messages.map(message => ({
       role: ["system", "user", "assistant"].includes(message.role) ? message.role : "user",
-      content: String(message.content || "").slice(0, 10000)
+      content: String(message.content || "").slice(0, 16000)
     }));
     const options = {
       messages,
