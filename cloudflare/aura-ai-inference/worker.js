@@ -136,15 +136,16 @@ const worker = {
           const latinCount = (content.match(/[A-Za-z]/g) || []).length;
           if (koreanCount < Math.max(8, latinCount * 0.25)) {
             try {
-              const translated = await env.AI.run("@cf/meta/m2m100-1.2b", {
-                text: content,
-                source_lang: "en",
-                target_lang: "ko"
+              const koreanRetry = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+                messages: [...synthesisMessages, { role: "assistant", content }, { role: "user", content: "위 답변의 사실과 의미를 유지하면서 자연스럽고 완결된 한국어 답변으로 다시 작성하세요. 새로운 사실을 추가하지 마세요." }],
+                max_tokens: Math.min(synthesisOptions.max_tokens, 3072),
+                temperature: 0.2,
+                top_p: 0.85
               });
-              const translatedText = typeof translated?.result?.translated_text === "string" ? translated.result.translated_text : typeof translated?.translated_text === "string" ? translated.translated_text : "";
-              content = /[가-힣]/.test(translatedText) ? translatedText.trim() : "한국어 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
-            } catch {
-              content = "한국어 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
+              const koreanText = extractGeneratedText(koreanRetry);
+              if (typeof koreanText === "string" && /[가-힣]/.test(koreanText)) content = koreanText.trim();
+            } catch (error) {
+              console.warn("Aura Korean vision retry failed", error?.message || "unknown");
             }
           }
         }
@@ -233,15 +234,16 @@ const worker = {
         const latinCount = (content.match(/[A-Za-z]/g) || []).length;
         if (koreanCount < Math.max(8, latinCount * 0.25)) {
           try {
-            const translated = await env.AI.run("@cf/meta/m2m100-1.2b", {
-              text: content,
-              source_lang: "en",
-              target_lang: "ko"
+            const koreanRetry = await env.AI.run(fallbackModel, {
+              messages: [...messages, { role: "assistant", content }, { role: "user", content: "위 답변의 사실과 의미를 유지하면서 자연스럽고 완결된 한국어 답변으로 다시 작성하세요. 새로운 사실을 추가하지 마세요." }],
+              max_tokens: Math.min(options.max_tokens, 3072),
+              temperature: 0.2,
+              top_p: 0.85
             });
-            const translatedText = typeof translated?.result?.translated_text === "string" ? translated.result.translated_text : typeof translated?.translated_text === "string" ? translated.translated_text : "";
-            content = /[가-힣]/.test(translatedText) ? translatedText.trim() : "한국어 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
-          } catch {
-            content = "한국어 답변을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.";
+            const koreanText = extractGeneratedText(koreanRetry);
+            if (typeof koreanText === "string" && /[가-힣]/.test(koreanText)) content = koreanText.trim();
+          } catch (error) {
+            console.warn("Aura Korean answer retry failed", error?.message || "unknown");
           }
         }
       }
