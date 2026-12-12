@@ -17,7 +17,7 @@ function cleanText(value: string) {
 
 const STOP_WORDS = new Set([
   "the","and","for","with","from","that","this","what","when","where","who","how","why","about","find","search","latest","please","tell","show","news",
-  "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","누구야","누구인가","누구","무엇","무엇인지","어떤","관련","정보","이름","이름만","정확한","정확히","유지해서","멤버","멤버는","구성원","소속","공식","프로필","대해","대해서","현재","지금","최신","업데이트","자료","내용","정리","해줘","해"
+  "좀","찾아","찾아줘","검색","알려줘","알려","뭐야","누구야","누구인가","누구","무엇","무엇인지","어떤","관련","정보","이름","이름만","정확한","정확히","유지해서","멤버","멤버는","구성원","소속","공식","프로필","대해","대해서","현재","지금","최신","업데이트","자료","내용","정리","요약","변경사항","중심으로","공식자료","주요","버전","릴리스","릴리즈","설명해","확인해","해줘","해"
 ]);
 const TERM_SYNONYMS: Record<string, string[]> = {
   "\uC2A4\uD154\uB77C\uC774\uBE0C": ["stellive"],
@@ -166,14 +166,40 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
     } catch { /* keep feed publisher */ }
     return {
       ...source,
-      title: (socialTitle || pageTitle || source.title).slice(0, 240),
+      title: (source.title || socialTitle || pageTitle).slice(0, 240),
       url: finalUrl,
-      snippet: ([description, keywords, paragraphs].filter(Boolean).join(" | ") || source.snippet).slice(0, 900),
+      snippet: ([source.snippet, pageTitle, description, keywords, paragraphs].filter(Boolean).join(" | ")).slice(0, 900),
       domain
     };
   } catch {
     return source;
   }
+}
+
+function parseGoogleHtml(html: string): WebSource[] {
+  const results: WebSource[] = [];
+  const anchors = html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?<h3\b[^>]*>[\s\S]*?<\/h3>[\s\S]*?)<\/a>/gi);
+  for (const match of anchors) {
+    let url = decodeXml(match[1]);
+    try {
+      const parsed = new URL(url, "https://www.google.com");
+      if (parsed.hostname === "www.google.com" || parsed.hostname === "google.com") {
+        const redirect = parsed.searchParams.get("q") || parsed.searchParams.get("url");
+        if (redirect) url = redirect;
+      }
+    } catch { /* keep the original URL */ }
+    let host = "";
+    try { host = new URL(url).hostname; } catch { continue; }
+    if (!/^https:\/\//i.test(url) || /(^|\.)google\.com$/i.test(host) || results.some(item => item.url === url)) continue;
+    const title = cleanText(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i.exec(match[2])?.[1] ?? "");
+    if (!title) continue;
+    const context = html.slice(Math.max(0, (match.index ?? 0) - 900), Math.min(html.length, (match.index ?? 0) + 1800));
+    const snippet = cleanText(/class=["'][^"']*(?:VwiC3b|aCOpRe|yXK7lf)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(context)?.[1] ?? "");
+    let domain = "google search";
+    try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep fallback */ }
+    results.push({ id: 0, title: title.slice(0, 240), url, snippet: snippet.slice(0, 900), domain });
+  }
+  return results;
 }
 
 function parseDuckDuckGoHtml(html: string): WebSource[] {
@@ -214,6 +240,7 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   const candidates: WebSource[] = [];
   const urls = queries.flatMap(searchQuery => [
     { url: "https://www.bing.com/search?q=" + encodeURIComponent(searchQuery), kind: "bing" as const },
+    { url: "https://www.google.com/search?q=" + encodeURIComponent(searchQuery), kind: "google" as const },
     { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(searchQuery), kind: "ddg" as const },
     ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
   ]);
@@ -226,11 +253,11 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
     if (response.status !== "fulfilled" || !response.value.ok) continue;
     try {
       const body = (await response.value.text()).slice(0, 1_500_000);
-      const parsed = urls[index].kind === "bing" ? parseBingHtml(body) : urls[index].kind === "ddg" ? parseDuckDuckGoHtml(body) : parseFeed(body);
+      const parsed = urls[index].kind === "bing" ? parseBingHtml(body) : urls[index].kind === "google" ? parseGoogleHtml(body) : urls[index].kind === "ddg" ? parseDuckDuckGoHtml(body) : parseFeed(body);
       for (const source of parsed) if (!candidates.some(item => item.url === source.url)) candidates.push(source);
     } catch { /* skip malformed search responses */ }
   }
-  const minimum = rosterIntent ? 0.18 : terms.length <= 2 ? 0.28 : 0.24;
+  const minimum = rosterIntent ? 0.18 : 0.16;
   const candidatesToEnrich = candidates
     .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
     .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
