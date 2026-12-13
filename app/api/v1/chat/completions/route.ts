@@ -14,19 +14,44 @@ const json = (data: unknown, status = 200) => NextResponse.json(data, {
 export async function OPTIONS() { return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type" } }); }
 
 export async function POST(request: Request) {
-  const authorization = request.headers.get("authorization") ?? "";
-  const match = /^Bearer (aura_live_[A-Za-z0-9_-]{40,})$/.exec(authorization);
+  const authorization = (request.headers.get("authorization") ?? "").trim();
+  const match = /^Bearer\s+(aura_live_[A-Za-z0-9_-]{40,})\s*$/i.exec(authorization);
   if (!match) return json({ error: { message: "유효한 Aura API 키가 필요합니다.", type: "authentication_error", code: "invalid_api_key" } }, 401);
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishable = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !publishable) return json({ error: { message: "API 인증 서버 설정이 누락되었습니다.", type: "server_error" } }, 503);
 
-  const hash = createHash("sha256").update(match[1]).digest("hex");
-  const verifier = createSupabaseClient(url, publishable, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const { data: validKey, error: verifyError } = await verifier.from("aura_api_keys").select("id").eq("key_hash", hash).maybeSingle();
-  if (verifyError || !validKey) return json({ error: { message: "API 키가 유효하지 않거나 폐기되었습니다.", type: "authentication_error", code: "invalid_api_key" } }, 401);
-  await verifier.from("aura_api_keys").update({ last_used_at: new Date().toISOString() }).eq("key_hash", hash);
+  // API key issuance and verification both hash the complete aura_live_... value as UTF-8 -> lowercase SHA-256 hex.
+  const hash = createHash("sha256").update(match[1], "utf8").digest("hex");
+  // The table's anon RLS policies intentionally require this exact hash header for a scoped lookup/update.
+  const verifier = createSupabaseClient(url, publishable, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { "x-aura-key-hash": hash } }
+  });
+  let validKey: { id: string } | null = null;
+  try {
+    const { data, error: verifyError } = await verifier.from("aura_api_keys")
+      .select("id")
+      .eq("key_hash", hash)
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (verifyError) {
+      console.error("[api] Aura API key verification query failed", verifyError.code ?? "unknown");
+      return json({ error: { message: "API 인증 서비스를 일시적으로 사용할 수 없습니다.", type: "server_error" } }, 503);
+    }
+    validKey = data;
+  } catch (error) {
+    console.error("[api] Aura API key verification unavailable", error instanceof Error ? error.name : "unknown");
+    return json({ error: { message: "API 인증 서비스를 일시적으로 사용할 수 없습니다.", type: "server_error" } }, 503);
+  }
+  if (!validKey) return json({ error: { message: "API 키가 유효하지 않거나 폐기되었습니다.", type: "authentication_error", code: "invalid_api_key" } }, 401);
+  const { error: usageUpdateError } = await verifier.from("aura_api_keys")
+    .update({ last_used_at: new Date().toISOString() })
+    .eq("id", validKey.id)
+    .eq("key_hash", hash)
+    .is("revoked_at", null);
+  if (usageUpdateError) console.warn("[api] Aura API key usage timestamp update failed", usageUpdateError.code ?? "unknown");
 
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; }
@@ -45,7 +70,7 @@ export async function POST(request: Request) {
   }
 
   const latestQuestion = [...messages].reverse().find(message => message.role === "user")?.content ?? "";
-  const wantsSearch = body.web_search === true || body.webSearch === true || shouldSearchWeb(latestQuestion);
+  const wantsSearch = typeof body.web_search === "boolean" ? body.web_search : typeof body.webSearch === "boolean" ? body.webSearch : shouldSearchWeb(latestQuestion);
   if (wantsSearch && isRestrictedSearchQuery(latestQuestion)) return json({ error: { message: "이 요청에 대한 검색은 지원할 수 없습니다.", type: "invalid_request_error" } }, 400);
 
   let sources: Awaited<ReturnType<typeof searchWeb>> = [];
@@ -59,7 +84,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const reasoning = body.reasoning !== false && body.reasoning_mode !== false && body.reasoningMode !== false;
+  const reasoning = typeof body.reasoning === "boolean" ? body.reasoning : typeof body.reasoning_mode === "boolean" ? body.reasoning_mode : typeof body.reasoningMode === "boolean" ? body.reasoningMode : true;
   if (reasoning) messages.unshift({ role: "system", content: "추론 모드: 내부 사고 과정을 공개하지 말고, 답변을 먼저 제시한 뒤 핵심 근거와 접근 방식을 간결하게 설명하세요. 분석 요약만 출력하고 질문의 답을 빠뜨리지 마세요." });
 
   const endpoint = process.env.AURA_MODEL_API_URL;
