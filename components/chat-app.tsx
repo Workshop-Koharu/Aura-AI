@@ -8,7 +8,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import {
-  ArrowUp, LogIn, LogOut, MessageSquare, Plus, Trash2, PanelLeftClose,
+  ArrowUp, LogIn, LogOut, MessageSquare, Plus, Trash2, Pencil, PanelLeftClose,
   PanelLeftOpen, LoaderCircle, UserRound, X, FileText,
   File as FileIcon, Copy, Check, Brain, UploadCloud, Globe2, ExternalLink
 } from "lucide-react";
@@ -112,6 +112,9 @@ export default function ChatApp({ user }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notice, setNotice] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -322,6 +325,19 @@ export default function ChatApp({ user }: Props) {
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendMessage(); }
   };
   const onDrop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files); };
+  const beginRenameConversation = (item: ConversationSummary) => { setRenameTarget(item.id); setRenameTitle(item.title || ""); };
+  const saveConversationTitle = async () => {
+    if (!renameTarget || !renameTitle.trim()) return;
+    setRenameBusy(true);
+    try {
+      const response = await fetch("/api/conversations/" + encodeURIComponent(renameTarget) + "/title", { method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({title:renameTitle.trim()}), cache:"no-store" });
+      const result = await response.json() as {title?:string;error?:string};
+      if (!response.ok) throw new Error(result.error || "??? ???? ????.");
+      setConversations(items => items.map(item => item.id===renameTarget ? {...item,title:result.title || renameTitle.trim()} : item));
+      setRenameTarget(null);
+    } catch(error) { setNotice(error instanceof Error ? error.message : "??? ???? ????."); }
+    finally { setRenameBusy(false); }
+  };
   const deleteConversation = async (id: string) => {
     if (uiPreferences.confirmDelete !== false && !window.confirm("이 대화를 삭제할까요?")) return;
     const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -343,7 +359,7 @@ export default function ChatApp({ user }: Props) {
         <div className="sidebar-top"><Link href="/" className="brand"><Image src="/aura-mark.png" alt="Aura" width={34} height={34} priority/><span>Aura</span></Link><button className="icon-button sidebar-toggle" onClick={() => setSidebarOpen(false)} aria-label="사이드바 닫기"><PanelLeftClose size={18}/></button></div>
         <button className="new-chat-button" onClick={startNewChat}><Plus size={17}/> 새 대화</button>
         <div className="history-heading">최근 대화</div>
-        <div className="history-list">{user ? conversations.map(item => <div className={`history-item ${conversationId === item.id ? "active" : ""}`} key={item.id}><button onClick={() => void openConversation(item.id)} title={item.title}><MessageSquare size={15}/><span>{item.title || "새 대화"}</span></button><button className="history-delete" onClick={() => void deleteConversation(item.id)} aria-label="대화 삭제"><Trash2 size={14}/></button></div>) : <p className="history-empty">로그인하면 대화 기록을 계정에 저장할 수 있어요.</p>}</div>
+        <div className="history-list">{user ? conversations.map(item => <div className={`history-item ${conversationId === item.id ? "active" : ""}`} key={item.id}><button onClick={() => void openConversation(item.id)} title={item.title}><MessageSquare size={15}/><span>{item.title || "새 대화"}</span></button><button className="history-delete" onClick={() => beginRenameConversation(item)} aria-label="?? ?? ??" title="?? ??"><Pencil size={14}/></button><button className="history-delete" onClick={() => void deleteConversation(item.id)} aria-label="대화 삭제"><Trash2 size={14}/></button></div>) : <p className="history-empty">로그인하면 대화 기록을 계정에 저장할 수 있어요.</p>}</div>
         <div className="sidebar-bottom"><Link className="account-action" href="/docs">API 개발자 문서</Link><Link className="account-action" href="/api-keys">API 키 관리</Link>{user ? <div className="profile-menu-wrap"><button className="profile-trigger" onClick={() => setProfileOpen(v => !v)} aria-expanded={profileOpen}>{user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={34} height={34} unoptimized className="profile-avatar"/> : <span className="profile-avatar profile-initial">{(user.nickname || "U").slice(0,1).toUpperCase()}</span>}<span className="profile-trigger-copy"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></span><span className="profile-chevron">⌃</span></button>{profileOpen && <div className="profile-popover"><div className="profile-popover-head"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></div><Link className="account-action" href="/settings"><UserRound size={16}/> 설정</Link><button className="account-action" onClick={() => void signOut()}><LogOut size={16}/> 로그아웃</button></div>}</div> : <Link className="account-action login-action" href="/login"><LogIn size={16}/> 로그인</Link>}<nav className="creator-label"><Link href="/privacy">개인정보 처리방침</Link> · <Link href="/terms">이용약관</Link><br/>KCS - Koharu Coding Server</nav></div>
       </aside>
 
@@ -367,6 +383,7 @@ export default function ChatApp({ user }: Props) {
         </div>
       </section>
     </main>
+    {renameTarget !== null && <div className="source-panel-backdrop" role="presentation" onClick={() => !renameBusy && setRenameTarget(null)}><section className="aura-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-dialog-title" onClick={event => event.stopPropagation()}><div className="aura-dialog-icon"><Pencil size={19}/></div><h2 id="rename-dialog-title">?? ?? ??</h2><p>?? ??? ??? ? ??? ?????.</p><input autoFocus maxLength={72} value={renameTitle} onChange={event => setRenameTitle(event.target.value)} onKeyDown={event => {if(event.key==="Enter")void saveConversationTitle();if(event.key==="Escape")setRenameTarget(null)}} placeholder="?? ??"/><div className="aura-dialog-actions"><button type="button" onClick={()=>setRenameTarget(null)} disabled={renameBusy}>??</button><button type="button" className="primary" onClick={()=>void saveConversationTitle()} disabled={renameBusy||!renameTitle.trim()}>{renameBusy?<LoaderCircle size={15} className="spin"/>:<Check size={15}/>} ??</button></div></section></div>}
     {reasoningPanel !== null && <div className="source-panel-backdrop" role="presentation" onClick={() => setReasoningPanel(null)}><section className="source-panel reasoning-panel" role="dialog" aria-modal="true" aria-labelledby="reasoning-panel-title" onClick={event => event.stopPropagation()}><header><div><span><Brain size={17}/></span><div><h2 id="reasoning-panel-title">추론 내용</h2><p>답변에 사용된 핵심 접근 방식과 확인 근거</p></div></div><button type="button" aria-label="추론 패널 닫기" onClick={() => setReasoningPanel(null)}><X size={19}/></button></header><div className="reasoning-panel-content"><ReactMarkdown remarkPlugins={[remarkGfm]}>{reasoningPanel}</ReactMarkdown></div></section></div>}
     {sourcePanel && <div className="source-panel-backdrop" role="presentation" onClick={() => setSourcePanel(null)}><section className="source-panel" role="dialog" aria-modal="true" aria-labelledby="source-panel-title" onClick={event => event.stopPropagation()}><header><div><span><Globe2 size={17}/></span><div><h2 id="source-panel-title">참고한 출처</h2><p>{sourcePanel.sources.length}개 자료 · 최근 7일 뉴스 검색 결과</p></div></div><button type="button" aria-label="출처 패널 닫기" onClick={() => setSourcePanel(null)}><X size={19}/></button></header><div className="source-panel-list">{sourcePanel.sources.map(source=><article id={`aura-source-${source.id}`} className={sourcePanel.selectedId===source.id?"selected":""} key={source.id}><div className="source-card-top"><span>출처 {source.id}</span><small>{source.domain}{source.publishedAt ? " · " + source.publishedAt : ""}</small></div><h3>{source.title}</h3><p>{source.snippet || "검색 결과에서 확인한 원문 자료입니다."}</p><a href={source.url} target="_blank" rel="noreferrer">원문 열기 <ExternalLink size={13}/></a></article>)}</div></section></div>}
     </>

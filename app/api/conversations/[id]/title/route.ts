@@ -67,3 +67,20 @@ export async function POST(request: Request, context: Context) {
   if (error) return NextResponse.json({ error: "제목을 저장하지 못했습니다." }, { status: 500 });
   return NextResponse.json({ title });
 }
+
+export async function PATCH(request: Request, context: Context) {
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return NextResponse.json({ error: "???? ?????." }, { status: 401 });
+  const { id } = await context.params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "??? ?? ID???." }, { status: 400 });
+  const body = await request.json().catch(() => ({}));
+  const title = typeof body.title === "string" ? body.title.replace(/\\s+/g, " ").trim().slice(0, 72) : "";
+  if (!title) return NextResponse.json({ error: "?? ??? ??? ???." }, { status: 400 });
+  const { data, error } = await supabase.from("conversations")
+    .update({ title, updated_at: new Date().toISOString() })
+    .eq("id", id).eq("user_id", auth.user.id).select("id,title").maybeSingle();
+  if (error) return NextResponse.json({ error: "?? ??? ???? ?????." }, { status: 500 });
+  if (!data) return NextResponse.json({ error: "??? ?? ? ????." }, { status: 404 });
+  return NextResponse.json({ title: data.title }, { headers: { "Cache-Control": "no-store" } });
+}

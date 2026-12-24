@@ -46,9 +46,21 @@ export async function POST(request:Request){
  const {supabase,user}=await owner();if(!user)return json({error:"??? ??? ????."},403);
  if(!isAdminApiConfigured())return json({error:"SUPABASE_SERVICE_ROLE_KEY ????? ?????."},503);
  if(body.userId===user.id&&(body.action==="ban"||body.action==="delete"||(body.action==="role"&&body.role!=="admin")))return json({error:"?? ??? ???? ? ??? ??? ? ????."},400);
+ let target:AuthUser|null=null;
  const lookup=await adminAuthRequest<{user:AuthUser}>("users/"+encodeURIComponent(body.userId));
- if(lookup.error||!lookup.data?.user)return json({error:"대상 사용자를 찾을 수 없습니다."},404);
- const target=lookup.data.user;
+ if(!lookup.error&&lookup.data?.user)target=lookup.data.user;
+ if(!target){
+  for(let page=1;page<=10&&!target;page++){
+   const directory=await adminAuthRequest<{users:AuthUser[]}>("users?page="+page+"&per_page=100");
+   if(directory.error)break;
+   target=(directory.data?.users??[]).find(item=>item.id===body.userId)??null;
+   if((directory.data?.users??[]).length<100)break;
+  }
+ }
+ if(!target){
+  const notFound=lookup.error?.includes("(404)")??false;
+  return json({error:"?? ???? ???? ?????. Supabase Auth ??? ??? ??? ? ??? ??? ???.",code:notFound?"AUTH_USER_NOT_FOUND":"AUTH_LOOKUP_FAILED"},notFound?404:502);
+ }
  if(target.app_metadata?.aura_role==="owner")return json({error:"소유자 계정은 변경하거나 삭제할 수 없습니다."},400);
  let result:{data:unknown|null;error:string|null};
  if(body.action==="ban")result=await adminAuthRequest("users/"+encodeURIComponent(body.userId),"PUT",{ban_duration:"876000h"});
