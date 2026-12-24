@@ -568,3 +568,24 @@ html:has(.app-frame), body:has(.app-frame) { height: 100%; overflow: hidden; }
 
 .history-item{gap:2px}.history-delete{display:inline-grid;place-items:center;opacity:0;color:#8190a2;border-radius:7px}.history-item:hover .history-delete,.history-item:focus-within .history-delete{opacity:1}.history-delete:hover{background:#2a3038;color:#e6edf5}
 .aura-dialog{width:min(430px,calc(100vw - 32px));padding:25px;border:1px solid #35404d;border-radius:18px;background:#171c23;box-shadow:0 28px 90px rgba(0,0,0,.55);color:#eef2f7}.aura-dialog-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#24374a;color:#76bfff}.aura-dialog h2{margin:17px 0 7px;font-size:18px}.aura-dialog p{margin:0 0 18px;color:#929eac;font-size:12px}.aura-dialog input{width:100%;height:44px;padding:0 12px;border:1px solid #394654;border-radius:10px;background:#10151c;color:#f4f7fb;font-size:13px;outline:none}.aura-dialog input:focus{border-color:#58a9ed}.aura-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.aura-dialog-actions button{display:inline-flex;align-items:center;gap:7px;height:37px;padding:0 13px;border:1px solid #34404d;border-radius:9px;background:#202832;color:#dce5ef;font-size:11px;cursor:pointer}.aura-dialog-actions button.primary{border-color:#2e75b7;background:#2166a4;color:white}.aura-dialog-actions button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Accessible expandable v1 document panels */
+.docs-v1,.policy-version{margin:28px 0 12px;border:1px solid #303b49;border-radius:13px;background:linear-gradient(145deg,#141c26,#10161e);color:#dce5ef;overflow:hidden}
+.docs-v1 summary,.policy-version summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;color:#c8ddf2;font-size:12px;font-weight:700;cursor:pointer;list-style:none}
+.docs-v1 summary::-webkit-details-marker,.policy-version summary::-webkit-details-marker{display:none}
+.docs-v1 summary:after,.policy-version summary:after{content:"+";display:grid;place-items:center;width:23px;height:23px;border:1px solid #3b4a5a;border-radius:7px;color:#80bfff;font-size:16px}
+.docs-v1[open] summary:after,.policy-version[open] summary:after{content:"−"}
+.docs-v1>div,.policy-version>div{padding:0 18px 17px;border-top:1px solid #273342;color:#91a1b3;font-size:11px;line-height:1.8}
+.docs-v1 h3,.policy-version strong{display:block;margin:15px 0 6px;color:#e7eff8;font-size:12px}
+.docs-v1 p,.policy-version p{margin:7px 0}
+.admin-shell{min-height:100dvh}
+.admin-sidebar{z-index:2}
+.admin-brand{border:0!important;background:transparent!important}
+.admin-brand span{border:0!important;padding:0!important;color:#edf4fc!important;font-size:16px!important}
+.admin-brand b{color:#8e9caf!important;font-size:9px!important}
+.admin-sidebar footer{display:none}
+.admin-main{box-sizing:border-box}
+.admin-panel-heading{min-height:68px}
+.admin-table-wrap td{overflow-wrap:anywhere}
+.admin-user-toolbar select:focus-visible,.admin-search:focus-within,.admin-nav:focus-visible,.admin-refresh:focus-visible,.admin-pagination button:focus-visible{outline:2px solid #58a9ed;outline-offset:2px}
+@media(max-width:760px){.admin-shell{display:flex;flex-direction:column}.admin-sidebar{position:relative;top:auto;width:100%;height:auto;flex:0 0 auto;padding:15px;border-right:0;border-bottom:1px solid #252a31}.admin-brand{padding:0 5px 15px}.admin-side-caption{margin:5px 10px 9px}.admin-nav-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.admin-nav{justify-content:center;gap:6px;height:auto;min-height:42px;padding:8px 5px;font-size:10px}.admin-nav-indicator{display:none}.admin-sidebar-bottom{margin-top:12px;padding-top:10px}.admin-main{padding:20px 12px}.admin-header h1{font-size:23px}.admin-stats{grid-template-columns:1fr}.admin-footer{flex-direction:column}.admin-user-toolbar{flex-wrap:wrap}.admin-search{flex-basis:100%}.admin-table-wrap table{min-width:680px}}
