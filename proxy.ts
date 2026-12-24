@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 export async function proxy(request: NextRequest) {
  const response=NextResponse.next();
@@ -7,7 +7,7 @@ export async function proxy(request: NextRequest) {
  const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
  if(!url||!key)return response;
  const forwarded=request.headers.get("x-forwarded-for");
- const ip=forwarded?.split(",")[0]?.trim()||request.headers.get("cf-connecting-ip");
+ const ip=request.headers.get("cf-connecting-ip")||forwarded?.split(",")[0]?.trim();
  const record={
   action:"http.request",
   category:"http",

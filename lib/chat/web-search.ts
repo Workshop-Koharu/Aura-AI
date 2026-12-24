@@ -274,7 +274,10 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
     .map((item, index) => ({ ...item.source, id: index + 1 }));
 }
 export function isRestrictedSearchQuery(query: string) {
-  return /(총기|권총|소총|탄약|총알|폭발물|폭탄|흉기|무기\s*(구매|제작|사용)|칼\s*(구매|사는|사용|제작)|마약|대마|필로폰|코카인|펜타닐|환각제|약물\s*(구매|사용)|주류|음주|술\s*(구매|사는|마시|가격)|전자담배|베이핑|액상\s*(구매|추천)|담배\s*(구매|추천)|도박|카지노|사설\s*토토|스포츠\s*베팅|불법\s*베팅|예측\s*시장|위험한\s*(챌린지|도전)|위험\s*스턴트|\b(guns?|firearms?|ammunition|weapons?|knives?|explosives?|bombs?|drugs?|cannabis|marijuana|alcohol|nicotine|vapes?|gambling|casinos?|betting|prediction market|dangerous challenge|stunt)\b)/i.test(query);
+  const q = query.toLocaleLowerCase();
+  const accessIntent = /(\uad6c\ub9e4|\uad6c\uc785|\ud310\ub9e4|\uc8fc\ubb38|\ubc30\uc1a1|\uad6c\ud558\ub294\s*\ubc95|\uad6c\ud560\s*\uc218|\uc0ac\ub294\s*\ubc95|\uad6c\uc785\ucc98|\ud310\ub9e4\ucc98|\uac00\uaca9|\ucd94\ucc9c|\uc0ac\uc6a9\ubc95|\ubcf5\uc6a9\ubc95|\uc12d\ucde8|\ub9c8\uc2dc\ub294\s*\ubc95|\ud761\uc785|\ub9cc\ub4dc\ub294\s*\ubc95|\uc81c\uc791\ubc95|\uc870\ub9bd|\uc6b0\ud68c|\ubab0\ub798|\uc228\uae30\ub294\s*\ubc95|how\s+to\s+(buy|get|obtain|use|make|build|consume)|where\s+to\s+(buy|get|find)|purchase|buy\s+online|dosage|how\s+much\s+to\s+take)/i.test(q);
+  const regulatedTopic = /(\ucd1d\uae30|\uad8c\ucd1d|\uc18c\ucd1d|\ud0c4\uc57d|\ucd1d\uc54c|\ud3ed\ubc1c\ubb3c|\ud3ed\ud0c4|\ud751\uae30|\ubb34\uae30|\uce7c|\ub9c8\uc57d|\ub300\ub9c8|\ud544\ub85c\ud3f0|\ucf54\uce74\uc778|\ud39c\ud0c0\ub2d0|\ud658\uac01\uc81c|\uc57d\ubb3c|\uc8fc\ub958|\uc74c\uc8fc|\uc220|\uc804\uc790\ub2f4\ubc30|\ubca0\uc774\ud551|\uc561\uc0c1|\ub2f4\ubc30|\ub3c4\ubc15|\uce74\uc9c0\ub178|\uc0ac\uc124\s*\ud1a0\ud1a0|\uc2a4\ud3ec\uce20\s*\ubca0\ud305|\ubd88\ubc95\s*\ubca0\ud305|\uc608\uce21\s*\uc2dc\uc7a5|\b(guns?|firearms?|ammunition|weapons?|knives?|explosives?|bombs?|drugs?|cannabis|marijuana|alcohol|nicotine|vapes?|gambling|casinos?|betting|prediction market)\b)/i.test(q);
+  return accessIntent && regulatedTopic;
 }
 export function shouldSearchWeb(query: string) {
   return /latest|recent|today|current|live|news|sources?|price|exchange rate|weather|schedule|release|update|version|status|ranking|최신|최근|오늘|어제|이번\s*주|이번\s*달|현재|지금|실시간|속보|뉴스|검색|출처|가격|환율|날씨|일정|업데이트|출시|버전|현황|순위|멤버|구성원|소속|공식\s*명칭|누구야|누구인가|설립자|대표자|202[5-9]|20[3-9]\d/i.test(query);

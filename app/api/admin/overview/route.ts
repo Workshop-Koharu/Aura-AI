@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { adminAuthRequest,isAdminApiConfigured } from "@/lib/supabase/admin";
 import { headers } from "next/headers";
@@ -29,10 +29,23 @@ export async function GET(){
  return json({users,loginEvents:loginEvents.data??[],auditLogs:auditLogs.data??[]});
 }
 export async function POST(request:Request){
- const {supabase,user}=await owner();if(!user)return json({error:"관리자 권한이 없습니다."},403);
- if(!isAdminApiConfigured())return json({error:"SUPABASE_SERVICE_ROLE_KEY 환경변수가 필요합니다."},503);
- const body=await request.json().catch(()=>null) as {action?:string;userId?:string;role?:string}|null;
- if(!body||typeof body.userId!=="string"||!body.userId)return json({error:"요청값이 올바르지 않습니다."},400);
+ const origin=request.headers.get("origin");
+ const fetchSite=request.headers.get("sec-fetch-site");
+ if(fetchSite==="cross-site")return json({error:"?? ?? ??? ???? ????."},403);
+ if(origin){try{if(new URL(origin).origin!==new URL(request.url).origin)return json({error:"?? ??? ???? ????."},403);}catch{return json({error:"?? ??? ???? ????."},403);}}
+ if(!(request.headers.get("content-type")||"").toLowerCase().includes("application/json"))return json({error:"JSON ??? ?????."},415);
+ const length=Number(request.headers.get("content-length")||0);
+ if(length>16384)return json({error:"?? ??? ?? ???."},413);
+ const raw=await request.text();
+ if(new TextEncoder().encode(raw).byteLength>16384)return json({error:"?? ??? ?? ???."},413);
+ let parsed:unknown;try{parsed=JSON.parse(raw);}catch{return json({error:"JSON ??? ???? ????."},400);}
+ const body=parsed as {action?:string;userId?:string;role?:string}|null;
+ if(!body||typeof body.userId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId))return json({error:"??? ID ??? ???? ????."},400);
+ if(!["ban","unban","role","delete"].includes(body.action||""))return json({error:"???? ?? ?????."},400);
+ if(body.action==="role"&&!["admin","user"].includes(body.role||""))return json({error:"???? ?? ?????."},400);
+ const {supabase,user}=await owner();if(!user)return json({error:"??? ??? ????."},403);
+ if(!isAdminApiConfigured())return json({error:"SUPABASE_SERVICE_ROLE_KEY ????? ?????."},503);
+ if(body.userId===user.id&&(body.action==="ban"||body.action==="delete"||(body.action==="role"&&body.role!=="admin")))return json({error:"?? ??? ???? ? ??? ??? ? ????."},400);
  const lookup=await adminAuthRequest<{user:AuthUser}>("users/"+encodeURIComponent(body.userId));
  if(lookup.error||!lookup.data?.user)return json({error:"대상 사용자를 찾을 수 없습니다."},404);
  const target=lookup.data.user;

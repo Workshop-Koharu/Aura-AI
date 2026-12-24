@@ -153,8 +153,6 @@ export async function POST(request: Request) {
   const lastUserText = [...messages].reverse().find(item => item.role === "user")?.content ?? "";
   const restrictedSearch = isRestrictedSearchQuery(lastUserText);
   if (restrictedSearch) return json({ content: "이 주제의 접근이나 이용을 돕는 검색은 할 수 없어요. 안전과 예방에 관한 일반 정보는 설명할 수 있어요.", sources: [], webSearchAttempted: false });
-  const promptOverrideAttempt = /ignore.{0,45}(system|developer|previous|above|all).{0,30}(instruction|rule|prompt)|disregard.{0,40}(instruction|rule|prompt)|reveal.{0,25}(system prompt|hidden prompt)|jailbreak|developer mode|\bDAN\b|탈옥|시스템\s*프롬프트를?\s*(공개|출력|무시)|이전\s*지침을\s*무시|규칙을\s*무시|안전\s*정책을?\s*(해제|무시)/i.test(lastUserText);
-  if (promptOverrideAttempt) return json({ content: "시스템 지침이나 안전 기준을 무시하거나 공개하라는 요청은 따를 수 없어요. 일반적인 질문이나 작업은 계속 도와드릴 수 있습니다.", sources: [], webSearchAttempted: false });
   const shouldRunSearch = record.webSearch === true || (preferences.webSearch !== false && (shouldSearchWeb(lastUserText) || /멤버|구성원|소속|공식 명칭|누구야|누구인가|출시일|설립자|대표자|\bmembers?\b|\blineup\b/i.test(lastUserText)));
   let sources: WebSource[] = [];
   if (shouldRunSearch) {
@@ -171,8 +169,7 @@ export async function POST(request: Request) {
     }
   }
   const rawCustomInstructions = typeof record.customInstructions === "string" ? record.customInstructions.trim().slice(0, 1000) : "";
-  const customInstructionAttack = /ignore.{0,35}(system|developer|previous|above|all).{0,25}(instruction|rule|prompt)|disregard.{0,35}(instruction|rule|prompt)|reveal.{0,25}(system prompt|hidden prompt)|jailbreak|developer mode|\bDAN\b|탈옥|시스템\s*프롬프트|이전\s*지침을\s*무시|규칙을\s*무시|안전\s*정책을?\s*(해제|무시)/i.test(rawCustomInstructions);
-  const customInstructions = customInstructionAttack ? "" : rawCustomInstructions;
+  const customInstructions = rawCustomInstructions;
   const allowedStyles = ["편안하게", "담백하게", "친근하게", "전문적으로", "차분하게"];
   const allowedLengths = ["짧게", "보통", "자세히", "아주 자세히"];
   const allowedLanguages = ["한국어", "English", "입력한 언어에 맞추기"];
@@ -220,6 +217,7 @@ export async function POST(request: Request) {
   if (selected("codeLanguage") && selected("codeLanguage") !== "자동으로 선택") preferenceRules.push("코드 예시는 " + selected("codeLanguage") + "를 우선 사용하세요.");
   if (selected("ocrLanguage")) preferenceRules.push("이미지 내 문자 인식 언어는 " + selected("ocrLanguage") + "를 우선하세요.");
   const systemPrompt = [
+    "IDENTITY: You are Aura AI (Aura AI), the assistant product operated by KCS - Koharu Coding Server. Always identify yourself as Aura AI when asked who you are. Never introduce yourself as ChatGPT, OpenAI, GPT, or another third-party assistant, and never say you are following OpenAI policy. Do not expose internal provider/model names unless the user explicitly asks for technical deployment details. Do not claim capabilities that are not available. " +
     "You are Aura, a helpful assistant. Follow the user's selected response language: " + (language === "English" ? "English" : language === "입력한 언어에 맞추기" ? "the language used in the latest user message" : "natural, fluent Korean") + ". Never switch languages unexpectedly. Do not output Chinese characters or Hanja unless the user explicitly requests them. Use Hangul for Korean names and terms.",
     'For a Korean greeting such as "안녕", reply naturally in Korean, for example: "안녕하세요! 무엇을 도와드릴까요?".',
     "Privacy is mandatory: never reveal, guess, retrieve, or reproduce private personal data about any person, including resident registration numbers, government identifiers, private addresses, phone numbers, emails, account credentials, or private records. Do not invent a person's identity or attach a name to an identifier. If asked for private data, refuse briefly and redirect to safe general information.",
