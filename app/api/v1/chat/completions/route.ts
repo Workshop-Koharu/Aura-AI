@@ -70,7 +70,8 @@ export async function POST(request: Request) {
   }
 
   const latestQuestion = [...messages].reverse().find(message => message.role === "user")?.content ?? "";
-  const wantsSearch = typeof body.web_search === "boolean" ? body.web_search : typeof body.webSearch === "boolean" ? body.webSearch : shouldSearchWeb(latestQuestion);
+  const webSearchEnabled = !["false", "0", "off", "no"].includes((process.env.AURA_WEB_SEARCH_ENABLED ?? "true").trim().toLowerCase());
+  const wantsSearch = webSearchEnabled && (typeof body.web_search === "boolean" ? body.web_search : typeof body.webSearch === "boolean" ? body.webSearch : shouldSearchWeb(latestQuestion));
   if (wantsSearch && isRestrictedSearchQuery(latestQuestion)) return json({ error: { message: "이 요청에 대한 검색은 지원할 수 없습니다.", type: "invalid_request_error" } }, 400);
 
   let sources: Awaited<ReturnType<typeof searchWeb>> = [];
@@ -86,6 +87,9 @@ export async function POST(request: Request) {
 
   const reasoning = typeof body.reasoning === "boolean" ? body.reasoning : typeof body.reasoning_mode === "boolean" ? body.reasoning_mode : typeof body.reasoningMode === "boolean" ? body.reasoningMode : true;
   if (reasoning) messages.unshift({ role: "system", content: "추론 모드: 내부 사고 과정을 공개하지 말고, 답변을 먼저 제시한 뒤 핵심 근거와 접근 방식을 간결하게 설명하세요. 분석 요약만 출력하고 질문의 답을 빠뜨리지 마세요." });
+
+  const inferenceEnabled = !["false", "0", "off", "no"].includes((process.env.AURA_INFERENCE_ENABLED ?? "true").trim().toLowerCase());
+  if (!inferenceEnabled) return json({ error: { message: "Aura ?? ??? ?? ???? ?????? ????.", type: "server_error" } }, 503);
 
   const endpoint = process.env.AURA_MODEL_API_URL;
   const secret = process.env.AURA_GATEWAY_SECRET;

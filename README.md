@@ -60,3 +60,10 @@ pnpm build
 ```
 
 The model endpoint is intentionally reported unavailable until the Kaggle inference notebook is running and its health check succeeds.
+
+## Optional runtime switches
+
+- AURA_INFERENCE_ENABLED: set to false to disable model inference; defaults to true when unset.
+- AURA_WEB_SEARCH_ENABLED: set to false to disable web search; defaults to true when unset.
+
+These are server-side environment variables. The API request and response format is unchanged.

@@ -123,7 +123,7 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "text/html,application/xhtml+xml" },
       redirect: "follow",
       cache: "no-store",
-      signal: AbortSignal.timeout(3500)
+      signal: AbortSignal.timeout(2200)
     });
     if (!response.ok) return source;
     let html = (await response.text()).slice(0, 500_000);
@@ -135,7 +135,7 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
       try {
         const target = new URL(detailLink.href, response.url);
         if (target.origin === new URL(response.url).origin && target.href !== response.url) {
-          const detail = await fetch(target.href, { headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)" }, cache: "no-store", signal: AbortSignal.timeout(3500) });
+          const detail = await fetch(target.href, { headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)" }, cache: "no-store", signal: AbortSignal.timeout(2200) });
           if (detail.ok) { html = (await detail.text()).slice(0, 500_000); contentUrl = detail.url; }
         }
       } catch { /* retain the original page */ }
@@ -232,21 +232,18 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   const entityTerms = terms.filter(term => !/(\uC815\uD655|\uC774\uB984|\uBA64\uBC84|\uAD6C\uC131|\uBA85\uB2E8|\uBAA9\uB85D|\uD504\uB85C\uD544|\uB204\uAD6C|\uC54C\uB824|\uAC80\uC0C9|\uC815\uBCF4|\uC124\uBA85|\uBB34\uC5C7|\uC5B4\uB5A4)/i.test(term));
   const coreQuery = (entityTerms.length ? entityTerms : terms).join(" ");
   if (!coreQuery) return [];
-  const aliases = [...new Set(entityTerms.flatMap(term => TERM_SYNONYMS[term] ?? []))];
-  const latinAliases = aliases.filter(term => /^[a-z0-9 ._-]+$/i.test(term));
-  const queries = rosterIntent
-    ? [...new Set([coreQuery, '"' + coreQuery + '"', ...latinAliases.flatMap(term => [term + " members", term + " talents", term + " roster"])])]
-    : [...new Set([normalized, coreQuery, ...latinAliases, '"' + coreQuery + '"'])];
+  const queries = [...new Set(rosterIntent ? [coreQuery, '"' + coreQuery + '"' ] : [normalized, coreQuery])].slice(0, 2);
   const candidates: WebSource[] = [];
-  const urls = queries.flatMap(searchQuery => [
-    { url: "https://www.bing.com/search?q=" + encodeURIComponent(searchQuery), kind: "bing" as const },
-    { url: "https://www.google.com/search?q=" + encodeURIComponent(searchQuery), kind: "google" as const },
-    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(searchQuery), kind: "ddg" as const },
-    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(searchQuery) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
-  ]);
+  const urls = [
+    { url: "https://www.bing.com/search?q=" + encodeURIComponent(queries[0] || normalized), kind: "bing" as const },
+    { url: "https://www.google.com/search?q=" + encodeURIComponent(queries[0] || normalized), kind: "google" as const },
+    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[1] || queries[0] || normalized), kind: "ddg" as const },
+    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(queries[0] || normalized) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
+  ];
+
   const responses = await Promise.allSettled(urls.map(item => fetch(item.url, {
     headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", Accept: item.kind === "rss" ? "application/rss+xml, application/xml, text/xml" : "text/html,application/xhtml+xml" },
-    cache: "no-store", signal: AbortSignal.timeout(6500)
+    cache: "no-store", signal: AbortSignal.timeout(5000)
   })));
   for (let index = 0; index < responses.length; index++) {
     const response = responses[index];
@@ -257,13 +254,29 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
       for (const source of parsed) if (!candidates.some(item => item.url === source.url)) candidates.push(source);
     } catch { /* skip malformed search responses */ }
   }
+  if (!candidates.length) {
+    try {
+      const fallbackUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(normalized) + "&hl=ko&gl=KR&ceid=KR:ko";
+      const fallbackResponse = await fetch(fallbackUrl, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; AuraAI/1.0; +https://aura.koharu.live)", Accept: "application/rss+xml, application/xml, text/xml" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000)
+      });
+      if (fallbackResponse.ok) {
+        const fallbackItems = parseFeed((await fallbackResponse.text()).slice(0, 1_000_000));
+        for (const source of fallbackItems) if (!candidates.some(item => item.url === source.url)) candidates.push(source);
+      }
+    } catch {
+      // Keep search fail-soft: the assistant can still answer without web evidence.
+    }
+  }
   const minimum = rosterIntent ? 0.18 : 0.16;
   const candidatesToEnrich = candidates
     .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
     .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
     .filter(item => item.score >= Math.max(0.08, minimum - 0.12))
     .sort((a, b) => b.score - a.score)
-    .slice(0, rosterIntent ? 12 : 8);
+    .slice(0, rosterIntent ? 6 : 4);
   const enriched = await Promise.all(candidatesToEnrich.map(item => enrichSource(item.source)));
   return enriched
     .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))

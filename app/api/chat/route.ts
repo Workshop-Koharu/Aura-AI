@@ -85,6 +85,9 @@ export async function POST(request: Request) {
     return json({ error: "메시지 형식 또는 전체 길이가 제한을 초과했습니다." }, 400);
   }
 
+  const inferenceEnabled = !["false", "0", "off", "no"].includes((process.env.AURA_INFERENCE_ENABLED ?? "true").trim().toLowerCase());
+  if (!inferenceEnabled) return json({ error: "Aura ?? ??? ?? ???? ?????? ????." }, 503);
+
   const endpoint = process.env.AURA_MODEL_API_URL;
   const secret = process.env.AURA_GATEWAY_SECRET;
 
@@ -153,7 +156,8 @@ export async function POST(request: Request) {
   const lastUserText = [...messages].reverse().find(item => item.role === "user")?.content ?? "";
   const restrictedSearch = isRestrictedSearchQuery(lastUserText);
   if (restrictedSearch) return json({ content: "이 주제의 접근이나 이용을 돕는 검색은 할 수 없어요. 안전과 예방에 관한 일반 정보는 설명할 수 있어요.", sources: [], webSearchAttempted: false });
-  const shouldRunSearch = record.webSearch === true || (preferences.webSearch !== false && (shouldSearchWeb(lastUserText) || /멤버|구성원|소속|공식 명칭|누구야|누구인가|출시일|설립자|대표자|\bmembers?\b|\blineup\b/i.test(lastUserText)));
+  const webSearchEnabled = !["false", "0", "off", "no"].includes((process.env.AURA_WEB_SEARCH_ENABLED ?? "true").trim().toLowerCase());
+  const shouldRunSearch = webSearchEnabled && (record.webSearch === true || (record.webSearch !== false && preferences.webSearch !== false && shouldSearchWeb(lastUserText)));
   let sources: WebSource[] = [];
   if (shouldRunSearch) {
     try { sources = await searchWeb(lastUserText); }
