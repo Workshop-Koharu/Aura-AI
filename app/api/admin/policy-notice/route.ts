@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { adminAuthRequest, isAdminApiConfigured } from "@/lib/supabase/admin";
 
@@ -8,8 +8,8 @@ export const runtime = "nodejs";
 type AuthUser = { id: string; email?: string | null };
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const VERSION = "2026-12-27";
-const CONFIRMATION = "SEND_AURA_POLICY_NOTICE_2026_12_27";
+const VERSION = "2027-01-24";
+const CONFIRMATION = "SEND_AURA_POLICY_NOTICE_2027_01_24";
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");

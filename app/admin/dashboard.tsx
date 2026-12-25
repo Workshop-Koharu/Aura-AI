@@ -17,7 +17,7 @@ export default function AdminDashboard({email}:{email:string}){
   if(!window.confirm("등록된 사용자 "+total+"명에게 이용약관 및 개인정보 처리방침 개정 안내를 개별 이메일로 발송할까요?"))return;
   setMailBusy(true);setMailMessage("");setError("");
   try{
-   const response=await fetch("/api/admin/policy-notice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmation:"SEND_AURA_POLICY_NOTICE_2026_12_27"}),cache:"no-store"});
+   const response=await fetch("/api/admin/policy-notice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmation:"SEND_AURA_POLICY_NOTICE_2027_01_24"}),cache:"no-store"});
    const result=await response.json();
    if(!response.ok&&response.status!==207)throw new Error(result.error||K.genericFail);
    setMailMessage(result.message||"발송 결과를 확인했습니다.");
