@@ -31,21 +31,21 @@ export async function GET(){
 export async function POST(request:Request){
  const origin=request.headers.get("origin");
  const fetchSite=request.headers.get("sec-fetch-site");
- if(fetchSite==="cross-site")return json({error:"?? ?? ??? ???? ????."},403);
- if(origin){try{if(new URL(origin).origin!==new URL(request.url).origin)return json({error:"?? ??? ???? ????."},403);}catch{return json({error:"?? ??? ???? ????."},403);}}
- if(!(request.headers.get("content-type")||"").toLowerCase().includes("application/json"))return json({error:"JSON ??? ?????."},415);
+ if(fetchSite==="cross-site")return json({error:"외부 사이트에서의 요청은 허용되지 않습니다."},403);
+ if(origin){try{if(new URL(origin).origin!==new URL(request.url).origin)return json({error:"허용되지 않은 요청입니다."},403);}catch{return json({error:"허용되지 않은 요청입니다."},403);}}
+ if(!(request.headers.get("content-type")||"").toLowerCase().includes("application/json"))return json({error:"요청은 JSON 형식이어야 합니다."},415);
  const length=Number(request.headers.get("content-length")||0);
- if(length>16384)return json({error:"?? ??? ?? ???."},413);
+ if(length>16384)return json({error:"요청 본문이 너무 큽니다."},413);
  const raw=await request.text();
- if(new TextEncoder().encode(raw).byteLength>16384)return json({error:"?? ??? ?? ???."},413);
- let parsed:unknown;try{parsed=JSON.parse(raw);}catch{return json({error:"JSON ??? ???? ????."},400);}
+ if(new TextEncoder().encode(raw).byteLength>16384)return json({error:"요청 본문이 너무 큽니다."},413);
+ let parsed:unknown;try{parsed=JSON.parse(raw);}catch{return json({error:"JSON 형식이 올바르지 않습니다."},400);}
  const body=parsed as {action?:string;userId?:string;role?:string}|null;
- if(!body||typeof body.userId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId))return json({error:"??? ID ??? ???? ????."},400);
- if(!["ban","unban","role","delete"].includes(body.action||""))return json({error:"???? ?? ?????."},400);
- if(body.action==="role"&&!["admin","user"].includes(body.role||""))return json({error:"???? ?? ?????."},400);
- const {supabase,user}=await owner();if(!user)return json({error:"??? ??? ????."},403);
- if(!isAdminApiConfigured())return json({error:"SUPABASE_SERVICE_ROLE_KEY ????? ?????."},503);
- if(body.userId===user.id&&(body.action==="ban"||body.action==="delete"||(body.action==="role"&&body.role!=="admin")))return json({error:"?? ??? ???? ? ??? ??? ? ????."},400);
+ if(!body||typeof body.userId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId))return json({error:"올바른 사용자 ID를 입력해 주세요."},400);
+ if(!["ban","unban","role","delete"].includes(body.action||""))return json({error:"지원하지 않는 관리 작업입니다."},400);
+ if(body.action==="role"&&!["admin","user"].includes(body.role||""))return json({error:"지원하지 않는 관리 작업입니다."},400);
+ const {supabase,user}=await owner();if(!user)return json({error:"관리자 권한이 필요합니다."},403);
+ if(!isAdminApiConfigured())return json({error:"관리자 API 설정이 누락되었습니다."},503);
+ if(body.userId===user.id&&(body.action==="ban"||body.action==="delete"||(body.action==="role"&&body.role!=="admin")))return json({error:"본인 계정에는 이 작업을 수행할 수 없습니다."},400);
  let target:AuthUser|null=null;
  const lookup=await adminAuthRequest<{user:AuthUser}>("users/"+encodeURIComponent(body.userId));
  if(!lookup.error&&lookup.data?.user)target=lookup.data.user;
@@ -59,7 +59,7 @@ export async function POST(request:Request){
  }
  if(!target){
   const notFound=lookup.error?.includes("(404)")??false;
-  return json({error:"?? ???? ???? ?????. Supabase Auth ??? ??? ??? ? ??? ??? ???.",code:notFound?"AUTH_USER_NOT_FOUND":"AUTH_LOOKUP_FAILED"},notFound?404:502);
+  return json({error:"사용자를 조회하지 못했습니다. Supabase Auth 사용자 조회 권한과 설정을 확인해 주세요.",code:notFound?"AUTH_USER_NOT_FOUND":"AUTH_LOOKUP_FAILED"},notFound?404:502);
  }
  if(target.app_metadata?.aura_role==="owner")return json({error:"소유자 계정은 변경하거나 삭제할 수 없습니다."},400);
  let result:{data:unknown|null;error:string|null};

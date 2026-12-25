@@ -71,16 +71,16 @@ export async function POST(request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return NextResponse.json({ error: "???? ?????." }, { status: 401 });
+  if (!auth.user) return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
   const { id } = await context.params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "??? ?? ID???." }, { status: 400 });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "올바르지 않은 대화 ID입니다." }, { status: 400 });
   const body = await request.json().catch(() => ({}));
   const title = typeof body.title === "string" ? body.title.replace(/\\s+/g, " ").trim().slice(0, 72) : "";
-  if (!title) return NextResponse.json({ error: "?? ??? ??? ???." }, { status: 400 });
+  if (!title) return NextResponse.json({ error: "대화 제목을 입력해 주세요." }, { status: 400 });
   const { data, error } = await supabase.from("conversations")
     .update({ title, updated_at: new Date().toISOString() })
     .eq("id", id).eq("user_id", auth.user.id).select("id,title").maybeSingle();
-  if (error) return NextResponse.json({ error: "?? ??? ???? ?????." }, { status: 500 });
-  if (!data) return NextResponse.json({ error: "??? ?? ? ????." }, { status: 404 });
+  if (error) return NextResponse.json({ error: "대화 제목을 변경하지 못했습니다." }, { status: 500 });
+  if (!data) return NextResponse.json({ error: "대화를 찾을 수 없거나 접근 권한이 없습니다." }, { status: 404 });
   return NextResponse.json({ title: data.title }, { headers: { "Cache-Control": "no-store" } });
 }

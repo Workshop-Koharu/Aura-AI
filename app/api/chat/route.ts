@@ -86,7 +86,7 @@ export async function POST(request: Request) {
   }
 
   const inferenceEnabled = !["false", "0", "off", "no"].includes((process.env.AURA_INFERENCE_ENABLED ?? "true").trim().toLowerCase());
-  if (!inferenceEnabled) return json({ error: "Aura ?? ??? ?? ???? ?????? ????." }, 503);
+  if (!inferenceEnabled) return json({ error: "Aura AI 추론 기능이 현재 비활성화되어 있습니다." }, 503);
 
   const endpoint = process.env.AURA_MODEL_API_URL;
   const secret = process.env.AURA_GATEWAY_SECRET;
