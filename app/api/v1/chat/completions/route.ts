@@ -98,7 +98,7 @@ export async function POST(request: Request) {
       messages.push({ role: entry.role as "system" | "user" | "assistant", content });
     }
     if (Array.isArray(body.images)) for (const image of body.images) {
-      if (typeof image === "string") addImage(image);
+      if (typeof image === "string") addImage(image.startsWith("data:") ? image : "data:image/png;base64," + image);
       else if (image && typeof image === "object") {
         const value = image as Record<string, unknown>;
         if (typeof value.data !== "string" || typeof value.mimeType !== "string") throw new Error("INVALID_IMAGE");
