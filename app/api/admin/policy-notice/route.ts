@@ -8,8 +8,8 @@ export const runtime = "nodejs";
 type AuthUser = { id: string; email?: string | null };
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const VERSION = "2027-01-24";
-const CONFIRMATION = "SEND_AURA_POLICY_NOTICE_2027_01_24";
+const VERSION = "2027-01-26";
+const CONFIRMATION = "SEND_AURA_POLICY_NOTICE_2027_01_26";
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     "안녕하세요. Aura AI입니다.",
     "",
     "Aura AI 서비스 이용약관 및 개인정보 처리방침의 개정 사항을 안내드립니다.",
-    "개정 문서 시행일: 2026년 12월 27일",
+    "개정 문서 시행일: 2027년 1월 26일",
     "",
     "서비스 이용약관: https://aura.koharu.live/terms",
     "개인정보 처리방침: https://aura.koharu.live/privacy",
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     '<h2 style="color:#6d5dfc">Aura AI 정책 개정 안내</h2>' +
     '<p>안녕하세요. Aura AI입니다.</p>' +
     '<p>Aura AI 서비스 이용약관 및 개인정보 처리방침의 개정 사항을 안내드립니다.</p>' +
-    '<p><strong>개정 문서 시행일: 2026년 12월 27일</strong></p>' +
+    '<p><strong>개정 문서 시행일: 2027년 1월 26일</strong></p>' +
     '<p><a href="https://aura.koharu.live/terms">서비스 이용약관 확인</a><br>' +
     '<a href="https://aura.koharu.live/privacy">개인정보 처리방침 확인</a></p>' +
     '<hr><p style="font-size:13px;color:#667085">운영 주체: KCS - Koharu Coding Server<br>' +

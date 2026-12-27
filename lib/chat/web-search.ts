@@ -43,9 +43,10 @@ export function matchesEntityEvidence(query: string, evidence: string) {
   );
   if (!terms.length) return false;
   const text = evidence.toLocaleLowerCase();
-  return terms.every(term =>
+  const matched = terms.filter(term =>
     [term, ...(TERM_SYNONYMS[term] ?? [])].some(alias => text.includes(alias.toLocaleLowerCase()))
-  );
+  ).length;
+  return matched >= Math.max(1, Math.ceil(terms.length * 0.5));
 }
 function relevance(query: string, source: WebSource) {
   const terms = queryTerms(query);
@@ -65,7 +66,10 @@ function relevance(query: string, source: WebSource) {
   const rosterIntent = /멤버|구성원|lineup|roster/i.test(query);
   const rosterEvidence = rosterIntent && /(멤버|구성원|member|lineup|프로필|명단|소속)/i.test(title + " " + body) ? 0.15 : 0;
   const noisePenalty = /(할인|특가|쿠폰|구매|쇼핑|가격비교|중고|광고)/i.test(source.title) ? 0.18 : 0;
-  return Math.max(0, Math.min(1, coverage * 0.65 + titleCoverage * 0.35 + exactPhrase + rosterEvidence - noisePenalty));
+  const published = source.publishedAt ? Date.parse(source.publishedAt) : Number.NaN;
+  const ageDays = Number.isFinite(published) ? Math.max(0, (Date.now() - published) / 86_400_000) : Number.POSITIVE_INFINITY;
+  const freshnessBoost = ageDays <= 1 ? 0.16 : ageDays <= 7 ? 0.12 : ageDays <= 30 ? 0.07 : ageDays <= 180 ? 0.02 : 0;
+  return Math.max(0, Math.min(1, coverage * 0.65 + titleCoverage * 0.35 + exactPhrase + rosterEvidence + freshnessBoost - noisePenalty));
 }
 function parseFeed(xml: string): WebSource[] {
   const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
@@ -127,6 +131,8 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
     });
     if (!response.ok) return source;
     let html = (await response.text()).slice(0, 500_000);
+    // Exclude code, scripts and styles from extracted article snippets.
+    html = html.replace(/<(script|style|noscript|svg|pre|code)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
     let contentUrl = response.url;
     const detailLink = Array.from(html.matchAll(/<a\b[^>]*href=(["\'])([\s\S]*?)\1[^>]*>([\s\S]*?)<\/a>/gi))
       .map(match => ({ href: decodeXml(match[2]), label: cleanText(match[3]) }))
@@ -140,6 +146,7 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
         }
       } catch { /* retain the original page */ }
     }
+    html = html.replace(/<(script|style|noscript|svg|pre|code)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
     const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
     let description = "";
     let keywords = "";
@@ -232,12 +239,13 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   const entityTerms = terms.filter(term => !/(\uC815\uD655|\uC774\uB984|\uBA64\uBC84|\uAD6C\uC131|\uBA85\uB2E8|\uBAA9\uB85D|\uD504\uB85C\uD544|\uB204\uAD6C|\uC54C\uB824|\uAC80\uC0C9|\uC815\uBCF4|\uC124\uBA85|\uBB34\uC5C7|\uC5B4\uB5A4)/i.test(term));
   const coreQuery = (entityTerms.length ? entityTerms : terms).join(" ");
   if (!coreQuery) return [];
-  const queries = [...new Set(rosterIntent ? [coreQuery, '"' + coreQuery + '"' ] : [normalized, coreQuery])].slice(0, 2);
+  const broadQuery = terms.slice(0, Math.min(5, terms.length)).join(" ");
+  const queries = [...new Set(rosterIntent ? [normalized, coreQuery, '"' + coreQuery + '"' ] : [normalized, coreQuery, broadQuery])].filter(Boolean).slice(0, 3);
   const candidates: WebSource[] = [];
   const urls = [
     { url: "https://www.bing.com/search?q=" + encodeURIComponent(queries[0] || normalized), kind: "bing" as const },
     { url: "https://www.google.com/search?q=" + encodeURIComponent(queries[0] || normalized), kind: "google" as const },
-    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[1] || queries[0] || normalized), kind: "ddg" as const },
+    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[2] || queries[1] || queries[0] || normalized), kind: "ddg" as const },
     ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(queries[0] || normalized) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
   ];
 
@@ -270,13 +278,13 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
       // Keep search fail-soft: the assistant can still answer without web evidence.
     }
   }
-  const minimum = rosterIntent ? 0.18 : 0.16;
+  const minimum = rosterIntent ? 0.16 : 0.12;
   const candidatesToEnrich = candidates
     .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
     .map(source => ({ source, score: relevance(rosterIntent ? coreQuery + " \uBA64\uBC84" : normalized, source) }))
     .filter(item => item.score >= Math.max(0.08, minimum - 0.12))
     .sort((a, b) => b.score - a.score)
-    .slice(0, rosterIntent ? 6 : 4);
+    .slice(0, rosterIntent ? 8 : 10);
   const enriched = await Promise.all(candidatesToEnrich.map(item => enrichSource(item.source)));
   return enriched
     .filter(source => !rosterIntent || matchesEntityEvidence(coreQuery, source.title + " " + source.snippet))
