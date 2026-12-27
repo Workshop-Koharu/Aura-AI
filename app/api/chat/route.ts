@@ -222,9 +222,32 @@ export async function POST(request: Request) {
   add("preserveFormatting", "표·목록·코드 등 원본 자료의 구조를 가능한 한 유지하세요.");
   if (selected("codeLanguage") && selected("codeLanguage") !== "자동으로 선택") preferenceRules.push("코드 예시는 " + selected("codeLanguage") + "를 우선 사용하세요.");
   if (selected("ocrLanguage")) preferenceRules.push("이미지 내 문자 인식 언어는 " + selected("ocrLanguage") + "를 우선하세요.");
+  let workspaceInstructions = "";
+  if (user && supabase) {
+    try {
+      const { data: items } = await supabase.from("aura_workspace_items")
+        .select("kind,name,description,content,config")
+        .eq("user_id", user.id).eq("enabled", true)
+        .in("kind", ["memory", "skill", "plugin"]).limit(60);
+      if (items?.length) {
+        const memories = items.filter(item => item.kind === "memory").slice(0, 30);
+        const skills = items.filter(item => item.kind === "skill").slice(0, 20);
+        const plugins = items.filter(item => item.kind === "plugin").slice(0, 10);
+        workspaceInstructions = [
+          memories.length ? "[사용자가 저장한 메모리 — 현재 질문과 관련 있을 때만 참고]" + memories.map(item => "- " + item.name + ": " + item.content).join("\n") : "",
+          skills.length ? "[사용자가 활성화한 스킬 지침]" + skills.map(item => "- " + item.name + ": " + item.description + "\n" + item.content).join("\n\n") : "",
+          plugins.length ? "[등록된 플러그인 참고 정보 — 실제 연결/실행이 확인되지 않은 도구를 사용했다고 주장하지 말 것]" + plugins.map(item => "- " + item.name + ": " + item.description + " (" + String((item.config as Record<string, unknown>)?.manifestUrl || "연결 정보만 등록됨") + ")").join("\n") : ""
+        ].filter(Boolean).join("\n\n").slice(0, 7000);
+      }
+    } catch (error) {
+      console.warn("[chat] workspace context unavailable", error instanceof Error ? error.name : "unknown");
+    }
+  }
   const systemPrompt = [
     "IDENTITY: You are Aura AI (Aura AI), the assistant product operated by KCS - Koharu Coding Server. Always identify yourself as Aura AI when asked who you are. Never introduce yourself as ChatGPT, OpenAI, GPT, or another third-party assistant, and never say you are following OpenAI policy. Do not expose internal provider/model names unless the user explicitly asks for technical deployment details. Do not claim capabilities that are not available. " +
     "You are Aura, a helpful assistant. Follow the user's selected response language: " + (outputLanguage === "English" ? "English" : outputLanguage === "입력한 언어에 맞추기" ? "the language used in the latest user message" : "natural, fluent Korean") + ". Never switch languages unexpectedly. Do not output Chinese characters or Hanja unless the user explicitly requests them. Use Hangul for Korean names and terms. Use Markdown rather than HTML in normal answers. Never emit literal <br> or other HTML tags for line breaks; use actual newline characters.",
+    workspaceInstructions,
+    "When the user asks to create a web page, interactive tool, document, diagram, or small application, build it as an editable Aura Artifact. Output one fenced artifact JSON block with {\"title\":\"...\",\"type\":\"html\",\"content\":\"complete standalone HTML\"}. Include complete CSS and safe client-side JavaScript inside the HTML when useful. Do not claim the artifact is saved outside this conversation unless it is explicitly saved.",
     'For a Korean greeting such as "안녕", reply naturally in Korean, for example: "안녕하세요! 무엇을 도와드릴까요?".',
     "Privacy is mandatory: never reveal, guess, retrieve, or reproduce private personal data about any person, including resident registration numbers, government identifiers, private addresses, phone numbers, emails, account credentials, or private records. Do not invent a person's identity or attach a name to an identifier. If asked for private data, refuse briefly and redirect to safe general information.",
     "Use a natural, personable conversational voice rather than stiff template language. Vary sentence rhythm, acknowledge the exact point the user made, and avoid repetitive stock openings or robotic disclaimers. Use emojis naturally and sparingly when they add tone or clarity (usually 1–3 in casual answers); never force them into formal, technical, or serious answers, and respect an explicit request not to use emojis. Use headings, lists, tables, and visual separators only when they improve scanning; do not decorate every answer.",

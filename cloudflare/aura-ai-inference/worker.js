@@ -73,47 +73,14 @@ const worker = {
       }
     };
     if (url.pathname === "/health" && request.method === "GET") {
-      return respond({ status: "ok", provider: "aura-ai-inference", textModel: env.AURA_LORA_NAME ? "aura-lora" : "aura", fallbackTextModel: "llama-3.1-8b-instruct", imageAnalysisProvider: "moondream-3.1", imageGenerationProvider: "flux-1-schnell", musicGenerationProvider: "minimax-music-2.6", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
+      return respond({ status: "ok", provider: "aura-ai-inference", textModel: env.AURA_LORA_NAME ? "aura-lora" : "aura", fallbackTextModel: "llama-3.1-8b-instruct", imageAnalysisProvider: "moondream-3.1", adapterLoaded: Boolean(env.AURA_LORA_NAME) });
     }
-    const allowedPath = ["/v1/chat/completions", "/v1/generate/image", "/v1/generate/music"].includes(url.pathname);
+    const allowedPath = url.pathname === "/v1/chat/completions";
     if (!allowedPath || request.method !== "POST") return respond({ error: "Not found" }, 404);
-    const mediaRoute = url.pathname.startsWith("/v1/generate/");
     const expectedSecret = env.AURA_GATEWAY_SECRET || "";
     if (!expectedSecret || request.headers.get("authorization") !== "Bearer " + expectedSecret) return respond({ error: "Unauthorized" }, 401);
     let body;
     try { body = await request.json(); } catch { return respond({ error: "Invalid JSON" }, 400); }
-
-    if (url.pathname === "/v1/generate/image") {
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2048) : "";
-      if (!prompt) return respond({ error: "An image prompt is required" }, 400);
-      try {
-        const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
-        if (typeof result?.image !== "string" || !result.image) return respond({ error: "Image model returned no image" }, 502);
-        return respond({ image: result.image, mimeType: "image/jpeg", model: "@cf/black-forest-labs/flux-1-schnell" });
-      } catch (error) {
-        console.error("Aura image generation failed", error?.message || "unknown");
-        return respond({ error: "Image generation is temporarily unavailable" }, 502);
-      }
-    }
-
-    if (url.pathname === "/v1/generate/music") {
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2000) : "";
-      if (!prompt) return respond({ error: "A music prompt is required" }, 400);
-      try {
-        const result = await env.AI.run("minimax/music-2.6", {
-          prompt,
-          is_instrumental: body.instrumental !== false,
-          lyrics_optimizer: body.instrumental === false,
-          format: "mp3"
-        });
-        const audio = result?.result?.audio || result?.audio;
-        if (typeof audio !== "string" || !/^https:\/\//i.test(audio)) return respond({ error: "Music model returned no audio URL" }, 502);
-        return respond({ audio, model: "minimax/music-2.6" });
-      } catch (error) {
-        console.error("Aura music generation failed", error?.message || "unknown");
-        return respond({ error: "Music generation is temporarily unavailable" }, 502);
-      }
-    }
 
     if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 32) return respond({ error: "Invalid messages" }, 400);
 

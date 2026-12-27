@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import {
   ArrowUp, LogIn, LogOut, MessageSquare, Plus, Trash2, Pencil, PanelLeftClose,
-  PanelLeftOpen, LoaderCircle, UserRound, X, FileText, Image as ImageIcon, Music2,
+  PanelLeftOpen, LoaderCircle, UserRound, X, FileText,
   File as FileIcon, Copy, Check, Brain, UploadCloud, Globe2, ExternalLink
 } from "lucide-react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
@@ -75,12 +75,29 @@ function reactNodeText(node: ReactNode): string {
   if (isValidElement<{ children?: ReactNode }>(node)) return reactNodeText(node.props.children);
   return "";
 }
+function ArtifactPreview({ raw }: { raw: string }) {
+  const [view, setView] = useState<"preview" | "code">("preview");
+  const [copied, setCopied] = useState(false);
+  let artifact: { title?: string; type?: string; content?: string };
+  try { artifact = JSON.parse(raw) as typeof artifact; } catch { return <pre>{raw}</pre>; }
+  if (typeof artifact.content !== "string" || artifact.content.length > 100000) return <pre>{raw}</pre>;
+  const title = artifact.title?.slice(0, 100) || "Aura Artifact";
+  const type = artifact.type || "html";
+  return <section className="artifact-preview">
+    <header className="artifact-preview-head"><strong>{title}</strong><div className="artifact-preview-actions">
+      <button type="button" onClick={() => setView("preview")}>미리보기</button>
+      <button type="button" onClick={() => setView("code")}>코드</button>
+      <button type="button" onClick={() => { void navigator.clipboard.writeText(artifact.content || ""); setCopied(true); window.setTimeout(() => setCopied(false), 1400); }}>{copied ? "복사됨" : "복사"}</button>
+    </div></header>
+    {view === "preview" && type === "markdown" ? <div className="reasoning-panel-content"><ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.content}</ReactMarkdown></div> : view === "preview" ? <iframe title={title} sandbox="allow-scripts" srcDoc={type === "svg" ? "<!doctype html><html><body style='margin:0'>" + artifact.content + "</body></html>" : artifact.content}/> : <pre>{artifact.content}</pre>}
+  </section>;
+}
 function CodePre({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const child = Children.toArray(children).find(isValidElement<{ children?: ReactNode; className?: string }>);
   const className = isValidElement<{ className?: string }>(child) ? child.props.className || "" : "";
   const text = reactNodeText(children);
-  let visualKind = /language-(aura-(?:chart|stats|timeline|flow|cards|table)|json)/.exec(className)?.[1];
+  let visualKind = /language-(artifact|aura-(?:chart|stats|timeline|flow|cards|table)|json)/.exec(className)?.[1];
   if (visualKind === "json") {
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
@@ -97,6 +114,7 @@ function CodePre({ children }: { children?: ReactNode }) {
       else if (Array.isArray(parsed.items) && parsed.items.some(item => item && typeof item === "object" && "detail" in item)) visualKind = "aura-cards";
     } catch { /* ordinary JSON remains a code block */ }
   }
+  if (visualKind === "artifact") return <ArtifactPreview raw={text}/>;
   if (visualKind && visualKind !== "json") return <AuraVisual kind={visualKind} raw={text}/>;
   return <div className="markdown-code-wrap"><div className="markdown-code-toolbar"><span>코드</span><button type="button" onClick={() => { void navigator.clipboard.writeText(String(text)); setCopied(true); window.setTimeout(() => setCopied(false), 1400); }}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? "복사됨" : "복사"}</button></div><pre>{children}</pre></div>;
 }
@@ -116,7 +134,6 @@ export default function ChatApp({ user }: Props) {
   const [renameTitle, setRenameTitle] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [creativeMode, setCreativeMode] = useState<"image" | "music" | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [reasoningMode, setReasoningMode] = useState(false);
@@ -231,75 +248,10 @@ export default function ChatApp({ user }: Props) {
     return current.filter(a => a.id !== id);
   });
 
-  const sendCreative = async (type: "image" | "music", prompt: string) => {
-    const submittedMessage = newMessage("user", prompt);
-    setMessages(current => [...current, submittedMessage]);
-    setInput("");
-    setCreativeMode(null);
-    setLoading(true);
-    setLoadingMessage(type === "image" ? "이미지를 생성하고 있어요…" : "음악을 생성하고 있어요…");
-    setNotice("");
-    setToolsOpen(false);
-    if (inputRef.current) inputRef.current.style.height = "auto";
-    try {
-      const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, prompt, instrumental: true }),
-        cache: "no-store"
-      });
-      const data = await response.json() as { image?: string; mimeType?: string; audio?: string; error?: string };
-      if (!response.ok) throw new Error(data.error || "미디어를 생성하지 못했어요.");
-      const assistantContent = type === "image"
-        ? "![Aura AI 생성 이미지](data:" + (data.mimeType || "image/jpeg") + ";base64," + data.image + ")"
-        : "[생성된 음악 재생하기](" + data.audio + ")";
-      const finalizeResponse = await fetch("/api/chat/finalize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId, userMessage: prompt, content: assistantContent, sources: [], saveHistory: uiPreferences.saveHistory !== false }),
-        cache: "no-store"
-      });
-      let nextConversationId = conversationId;
-      let persistenceWarning = Boolean(user) && !finalizeResponse.ok;
-      if (finalizeResponse.ok) {
-        const finalized = await finalizeResponse.json() as { conversationId?: string | null; persistenceWarning?: boolean };
-        nextConversationId = finalized.conversationId ?? conversationId;
-        persistenceWarning = Boolean(finalized.persistenceWarning);
-      }
-      if (nextConversationId) {
-        setConversationId(nextConversationId);
-        router.replace("/?id=" + encodeURIComponent(nextConversationId));
-        if (!conversationId) void fetch("/api/conversations/" + encodeURIComponent(nextConversationId) + "/title", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ firstUserMessage: prompt, assistantMessage: type === "image" ? "이미지 생성" : "음악 생성" }),
-          cache: "no-store"
-        }).then(() => refreshHistory()).catch(() => undefined);
-      }
-      setMessages(current => [...current, newMessage("assistant", assistantContent)]);
-      if (persistenceWarning) setNotice("생성은 완료됐지만 대화 기록을 저장하지 못했어요.");
-      if (user) void refreshHistory();
-    } catch (error) {
-      setMessages(current => current.filter(item => item.id !== submittedMessage.id));
-      setInput(prompt);
-      setNotice(error instanceof Error ? error.message : "미디어 생성에 실패했어요.");
-    } finally {
-      setLoading(false);
-      setLoadingMessage("");
-      inputRef.current?.focus();
-    }
-  };
-
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = input.trim();
     if ((!prompt && !attachments.length) || loading) return;
-    if (creativeMode) {
-      if (!prompt) { setNotice("생성할 내용을 입력해 주세요."); return; }
-      if (attachments.length) { setNotice("이미지·음악 생성 모드에서는 첨부 파일을 먼저 제거해 주세요."); return; }
-      await sendCreative(creativeMode, prompt);
-      return;
-    }
     if (attachments.some(a => a.status === "processing")) { setNotice("파일 분석이 끝날 때까지 기다려 주세요."); return; }
     const attachmentContext = attachments.filter(a => a.kind !== "image").map(a => "[첨부 파일" + (uiPreferences.fileNames === false ? "" : ": " + a.name) + "]\n" + (uiPreferences.fileContext === false ? "파일 내용 참고가 꺼져 있습니다." : (a.extracted || "텍스트를 추출하지 못했습니다."))).join("\n\n");
     const content = [prompt.slice(0, 12000) || (attachments.some(a => a.kind === "image") ? "첨부한 이미지를 분석하고 설명해 주세요." : ""), attachmentContext.slice(0, 3500)].filter(Boolean).join("\n\n").slice(0, 14000);
@@ -426,7 +378,7 @@ export default function ChatApp({ user }: Props) {
         <button className="new-chat-button" onClick={startNewChat}><Plus size={17}/> 새 대화</button>
         <div className="history-heading">최근 대화</div>
         <div className="history-list">{user ? conversations.map(item => <div className={`history-item ${conversationId === item.id ? "active" : ""}`} key={item.id}><button onClick={() => void openConversation(item.id)} title={item.title}><MessageSquare size={15}/><span>{item.title || "새 대화"}</span></button><button className="history-delete" onClick={() => beginRenameConversation(item)} aria-label="대화 이름 변경" title="대화 제목"><Pencil size={14}/></button><button className="history-delete" onClick={() => void deleteConversation(item.id)} aria-label="대화 삭제"><Trash2 size={14}/></button></div>) : <p className="history-empty">로그인하면 대화 기록을 계정에 저장할 수 있어요.</p>}</div>
-        <div className="sidebar-bottom"><Link className="account-action" href="/studio">Aura Studio · 문서 / 코드 / 캔버스</Link><Link className="account-action" href="/docs">API 개발자 문서</Link><Link className="account-action" href="/api-keys">API 키 관리</Link>{user ? <div className="profile-menu-wrap"><button className="profile-trigger" onClick={() => setProfileOpen(v => !v)} aria-expanded={profileOpen}>{user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={34} height={34} unoptimized className="profile-avatar"/> : <span className="profile-avatar profile-initial">{(user.nickname || "U").slice(0,1).toUpperCase()}</span>}<span className="profile-trigger-copy"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></span><span className="profile-chevron">⌃</span></button>{profileOpen && <div className="profile-popover"><div className="profile-popover-head"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></div><Link className="account-action" href="/settings"><UserRound size={16}/> 설정</Link><button className="account-action" onClick={() => void signOut()}><LogOut size={16}/> 로그아웃</button></div>}</div> : <Link className="account-action login-action" href="/login"><LogIn size={16}/> 로그인</Link>}<nav className="creator-label"><Link href="/privacy">개인정보 처리방침</Link> · <Link href="/terms">이용약관</Link><br/>KCS - Koharu Coding Server</nav></div>
+        <div className="sidebar-bottom"><Link className="account-action" href="/settings#workspace">메모리 · 스킬 · 플러그인</Link><Link className="account-action" href="/docs">API 개발자 문서</Link><Link className="account-action" href="/api-keys">API 키 관리</Link>{user ? <div className="profile-menu-wrap"><button className="profile-trigger" onClick={() => setProfileOpen(v => !v)} aria-expanded={profileOpen}>{user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={34} height={34} unoptimized className="profile-avatar"/> : <span className="profile-avatar profile-initial">{(user.nickname || "U").slice(0,1).toUpperCase()}</span>}<span className="profile-trigger-copy"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></span><span className="profile-chevron">⌃</span></button>{profileOpen && <div className="profile-popover"><div className="profile-popover-head"><strong>{user.nickname || "사용자"}</strong><small>{user.email}</small></div><Link className="account-action" href="/settings"><UserRound size={16}/> 설정</Link><button className="account-action" onClick={() => void signOut()}><LogOut size={16}/> 로그아웃</button></div>}</div> : <Link className="account-action login-action" href="/login"><LogIn size={16}/> 로그인</Link>}<nav className="creator-label"><Link href="/privacy">개인정보 처리방침</Link> · <Link href="/terms">이용약관</Link><br/>KCS - Koharu Coding Server</nav></div>
       </aside>
 
       <section className="chat-panel">
@@ -439,19 +391,9 @@ export default function ChatApp({ user }: Props) {
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="알림 닫기"><X size={14}/></button></div>}
           {attachments.length > 0 && <div className="attachment-tray">{attachments.map(a=><div className="attachment-chip" key={a.id}>{a.preview ? <Image src={a.preview} alt="" width={34} height={34} unoptimized/> : a.kind === "text" ? <FileText size={18}/> : <FileIcon size={18}/>}<span><strong>{a.name}</strong><small>{a.status === "processing" ? "파일 준비 중…" : a.status === "error" ? "분석 실패" : a.extracted ? "분석 완료" : "첨부됨"}</small></span><button onClick={() => removeAttachment(a.id)} aria-label="첨부 제거"><X size={14}/></button></div>)}</div>}
           <form className="composer" onSubmit={event => void sendMessage(event)}>
-            <textarea ref={inputRef} value={input} onChange={event => { setInput(event.target.value); event.target.style.height = "auto"; event.target.style.height = Math.min(event.target.scrollHeight, 260) + "px"; }} onKeyDown={onKeyDown} placeholder={creativeMode === "image" ? "만들 이미지에 대해 설명해 주세요" : creativeMode === "music" ? "만들 음악의 분위기와 장르를 설명해 주세요" : "Aura에게 메시지 보내기"} rows={1} maxLength={24000} aria-label="메시지 입력"/>
+            <textarea ref={inputRef} value={input} onChange={event => { setInput(event.target.value); event.target.style.height = "auto"; event.target.style.height = Math.min(event.target.scrollHeight, 260) + "px"; }} onKeyDown={onKeyDown} placeholder="Aura에게 메시지 보내기" rows={1} maxLength={24000} aria-label="메시지 입력"/>
             <div className="composer-bottom">
-              <div className="composer-tools"><div className="composer-tool-wrap"><button className="composer-tool" type="button" aria-label="첨부 및 도구" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}><Plus size={19}/></button>{toolsOpen && <div className="composer-popover"><Link href="/studio" className="composer-popover-link"><FileText size={17}/><span><strong>Aura Studio</strong><small>채팅 안에서 작업 도구 열기</small></span></Link><button type="button" onClick={() => { setCreativeMode("image"); setAttachments([]); setToolsOpen(false); }}><ImageIcon size={17}/><span><strong>이미지 생성</strong><small>텍스트 설명으로 이미지 만들기</small></span></button><button type="button" onClick={() => { setCreativeMode("music"); setAttachments([]); setToolsOpen(false); }}><Music2 size={17}/><span><strong>음악 생성</strong><small>분위기와 장르를 설명해 음악 만들기</small></span></button><button type="button" onClick={() => fileRef.current?.click()}><UploadCloud size={17}/><span><strong>파일 업로드</strong><small>이미지, 문서, 코드 파일 선택</small></span></button><button type="button" onClick={() => { setReasoningMode(v => !v); setToolsOpen(false); }}><Brain size={17}/><span><strong>추론 요약 표시</strong><small>핵심 접근 방식과 판단 근거를 요약</small></span><span className={`toggle-dot ${reasoningMode ? "on" : ""}`}/></button><button type="button" onClick={() => { setWebSearch(v => !v); setToolsOpen(false); }}><Globe2 size={17}/><span><strong>웹 검색 사용</strong><small>이번 질문은 웹에서 직접 찾아봐요</small></span><span className={`toggle-dot ${webSearch ? "on" : ""}`}/></button></div>}</div><input ref={fileRef} hidden type="file" multiple accept="image/*,.txt,.md,.json,.csv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql" onChange={e => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }}/><span className="composer-hint">{creativeMode ? (creativeMode === "image" ? "이미지 생성 모드 · 설명을 입력한 뒤 전송" : "음악 생성 모드 · 설명을 입력한 뒤 전송") : user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span></div>
-              <button className="send-button" type="submit" disabled={(!input.trim() && !attachments.length) || loading || attachments.some(a => a.status === "processing")} aria-label="메시지 전송">{loading ? <LoaderCircle size={18} className="spin"/> : <ArrowUp size={19}/>}</button>
-            </div>
-          </form>
-          <p className="disclaimer">Aura는 AI이므로 답변에 오류가 있을 수 있어요. 중요한 정보는 확인해 주세요.</p>
-        </div>
-      </section>
-    </main>
-    {renameTarget !== null && <div className="source-panel-backdrop" role="presentation" onClick={() => !renameBusy && setRenameTarget(null)}><section className="aura-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-dialog-title" onClick={event => event.stopPropagation()}><div className="aura-dialog-icon"><Pencil size={19}/></div><h2 id="rename-dialog-title">대화 이름 변경</h2><p>새로운 대화 제목을 입력해 주세요.</p><input autoFocus maxLength={72} value={renameTitle} onChange={event => setRenameTitle(event.target.value)} onKeyDown={event => {if(event.key==="Enter")void saveConversationTitle();if(event.key==="Escape")setRenameTarget(null)}} placeholder="대화 제목"/><div className="aura-dialog-actions"><button type="button" onClick={()=>setRenameTarget(null)} disabled={renameBusy}>취소</button><button type="button" className="primary" onClick={()=>void saveConversationTitle()} disabled={renameBusy||!renameTitle.trim()}>{renameBusy?<LoaderCircle size={15} className="spin"/>:<Check size={15}/>} 저장</button></div></section></div>}
-    {reasoningPanel !== null && <div className="source-panel-backdrop" role="presentation" onClick={() => setReasoningPanel(null)}><section className="source-panel reasoning-panel" role="dialog" aria-modal="true" aria-labelledby="reasoning-panel-title" onClick={event => event.stopPropagation()}><header><div><span><Brain size={17}/></span><div><h2 id="reasoning-panel-title">추론 내용</h2><p>답변에 사용된 핵심 접근 방식과 확인 근거</p></div></div><button type="button" aria-label="추론 패널 닫기" onClick={() => setReasoningPanel(null)}><X size={19}/></button></header><div className="reasoning-panel-content"><ReactMarkdown remarkPlugins={[remarkGfm]}>{reasoningPanel}</ReactMarkdown></div></section></div>}
-    {sourcePanel && <div className="source-panel-backdrop" role="presentation" onClick={() => setSourcePanel(null)}><section className="source-panel" role="dialog" aria-modal="true" aria-labelledby="source-panel-title" onClick={event => event.stopPropagation()}><header><div><span><Globe2 size={17}/></span><div><h2 id="source-panel-title">참고한 출처</h2><p>{sourcePanel.sources.length}개 자료 · 관련성 및 게시 시점 기준</p></div></div><button type="button" aria-label="출처 패널 닫기" onClick={() => setSourcePanel(null)}><X size={19}/></button></header><div className="source-panel-list">{sourcePanel.sources.map(source=><article id={`aura-source-${source.id}`} className={sourcePanel.selectedId===source.id?"selected":""} key={source.id}><div className="source-card-top"><span>출처 {source.id}</span><small>{source.domain}{source.publishedAt ? " · " + source.publishedAt : ""}</small></div><h3>{source.title}</h3><p>{source.snippet || "검색 결과에서 확인한 원문 자료입니다."}</p><a href={source.url} target="_blank" rel="noreferrer">원문 열기 <ExternalLink size={13}/></a></article>)}</div></section></div>}
+              <div className="composer-tools"><div className="composer-tool-wrap"><button className="composer-tool" type="button" aria-label="첨부 및 도구" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}><Plus size={19}/></button>{toolsOpen && <div className="composer-popover"><button type="button" onClick={() => fileRef.current?.click()}><UploadCloud size={17}/><span><strong>파일 업로드</strong><small>이미지, 문서, 코드 파일 선택</small></span></button><button type="button" onClick={() => { setReasoningMode(v => !v); setToolsOpen(false); }}><Brain size={17}/><span><strong>추론 요약 표시</strong><small>핵심 접근 방식과 판단 근거를 요약</small></span><span className={"toggle-dot " + (reasoningMode ? "on" : "")}/></button><button type="button" onClick={() => { setWebSearch(v => !v); setToolsOpen(false); }}><Globe2 size={17}/><span><strong>웹 검색 사용</strong><small>이번 질문은 웹에서 찾아봐요</small></span><span className={"toggle-dot " + (webSearch ? "on" : "")}/></button></div>}</div><input ref={fileRef} hidden type="file" multiple accept="image/*,.txt,.md,.json,.csv,.log,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql" onChange={e => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }}/><span className="composer-hint">{user ? "대화가 계정에 저장됩니다" : "비로그인 대화 · 기록은 저장되지 않습니다"}</span></div><button className="send-button" type="submit" disabled={(!input.trim() && !attachments.length) || loading || attachments.some(a => a.status === "processing")} aria-label="전송">{loading ? <LoaderCircle size={18} className="spin"/> : <ArrowUp size={19}/>}</button></div></form><p className="disclaimer">Aura는 AI이므로 답변에 오류가 있을 수 있어요. 중요한 정보는 확인해 주세요.</p></div></section></main>
     </>
   );
 }

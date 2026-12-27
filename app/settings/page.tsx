@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import SettingsForm from "@/components/settings-form";
 import AiSettingsPanel from "@/components/ai-settings-panel";
+import WorkspaceManager from "@/components/workspace-manager";
 import Image from "next/image";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export default async function SettingsPage() {
           <a href="#ai-settings-screen">화면</a>
           <a href="#ai-settings-privacy">기록과 개인정보</a>
         </nav>
+        <a className="settings-nav" href="#workspace">메모리 · 스킬 · 플러그인</a>
         <a className="settings-nav" href="/api-keys">API 키 관리</a>
         <a className="settings-nav" href="/docs">개발자 문서</a>
         <div className="settings-rail-bottom">
@@ -46,6 +48,7 @@ export default async function SettingsPage() {
         </header>
         <SettingsForm email={data.user.email ?? ""} nickname={String(meta.nickname ?? meta.display_name ?? "")} avatarUrl={typeof meta.avatar_url === "string" ? meta.avatar_url : ""}/>
         <AiSettingsPanel/>
+        <WorkspaceManager/>
       </section>
     </main>
   );
