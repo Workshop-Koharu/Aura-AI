@@ -63,14 +63,51 @@ export async function POST(request: Request) {
   if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 32) return json({ error: { message: "messages는 1~32개 항목이어야 합니다.", type: "invalid_request_error" } }, 400);
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
+  const imagePayloads: Array<{ data: string; mimeType: string }> = [];
   let total = 0;
-  for (const item of body.messages) {
-    if (!item || typeof item !== "object") return json({ error: { message: "메시지 형식이 올바르지 않습니다.", type: "invalid_request_error" } }, 400);
-    const entry = item as Record<string, unknown>;
-    if (!["system", "user", "assistant"].includes(String(entry.role)) || typeof entry.content !== "string") return json({ error: { message: "메시지 role 또는 content가 올바르지 않습니다.", type: "invalid_request_error" } }, 400);
-    total += entry.content.length;
-    if (entry.content.length > 16000 || total > 48000) return json({ error: { message: "입력 텍스트가 허용 크기를 초과했습니다.", type: "invalid_request_error" } }, 413);
-    messages.push({ role: entry.role as "system" | "user" | "assistant", content: entry.content });
+  let imageBytes = 0;
+  const addImage = (urlValue: unknown) => {
+    if (typeof urlValue !== "string") throw new Error("INVALID_IMAGE");
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(urlValue);
+    if (!match) throw new Error("INVALID_IMAGE");
+    const data = match[2];
+    imageBytes += Math.floor(data.length * 3 / 4);
+    if (imagePayloads.length >= 8 || imageBytes > 8_000_000) throw new Error("IMAGE_LIMIT");
+    imagePayloads.push({ data, mimeType: match[1].toLowerCase() });
+  };
+  try {
+    for (const item of body.messages) {
+      if (!item || typeof item !== "object") return json({ error: { message: "메시지 형식이 올바르지 않습니다.", type: "invalid_request_error" } }, 400);
+      const entry = item as Record<string, unknown>;
+      if (!["system", "user", "assistant"].includes(String(entry.role))) return json({ error: { message: "메시지 role이 올바르지 않습니다.", type: "invalid_request_error" } }, 400);
+      let content = "";
+      if (typeof entry.content === "string") content = entry.content;
+      else if (Array.isArray(entry.content)) {
+        for (const part of entry.content) {
+          if (!part || typeof part !== "object") continue;
+          const block = part as Record<string, unknown>;
+          if (block.type === "text" && typeof block.text === "string") content += block.text;
+          else if (block.type === "image_url") {
+            const imageUrl = typeof block.image_url === "string" ? block.image_url : (block.image_url as Record<string, unknown> | undefined)?.url;
+            addImage(imageUrl);
+          }
+        }
+      } else return json({ error: { message: "content는 문자열 또는 멀티모달 콘텐츠 배열이어야 합니다.", type: "invalid_request_error" } }, 400);
+      total += content.length;
+      if (content.length > 16000 || total > 48000) return json({ error: { message: "입력 텍스트가 허용 크기를 초과했습니다.", type: "invalid_request_error" } }, 413);
+      messages.push({ role: entry.role as "system" | "user" | "assistant", content });
+    }
+    if (Array.isArray(body.images)) for (const image of body.images) {
+      if (typeof image === "string") addImage(image);
+      else if (image && typeof image === "object") {
+        const value = image as Record<string, unknown>;
+        if (typeof value.data !== "string" || typeof value.mimeType !== "string") throw new Error("INVALID_IMAGE");
+        addImage("data:" + value.mimeType + ";base64," + value.data);
+      }
+    }
+  } catch (error) {
+    const limited = error instanceof Error && error.message === "IMAGE_LIMIT";
+    return json({ error: { message: limited ? "이미지는 최대 8개, 전체 8MB까지 지원합니다." : "이미지는 PNG, JPEG, WebP의 base64 data URL이어야 합니다.", type: "invalid_request_error" } }, limited ? 413 : 400);
   }
 
   const latestQuestion = [...messages].reverse().find(message => message.role === "user")?.content ?? "";
@@ -132,6 +169,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: "aura",
         messages,
+        ...(imagePayloads.length ? { images: imagePayloads } : {}),
         max_tokens: maxTokens,
         temperature: typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1.2) : 0.45,
         top_p: typeof body.top_p === "number" ? Math.min(Math.max(body.top_p, 0.1), 1) : 0.9,
