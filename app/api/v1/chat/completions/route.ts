@@ -16,14 +16,14 @@ export async function OPTIONS() { return new Response(null, { status: 204, heade
 
 export async function POST(request: Request) {
   const authorization = (request.headers.get("authorization") ?? "").trim();
-  const match = /^Bearer\s+(sk-aura-[A-Za-z0-9_-]{40,})\s*$/i.exec(authorization);
+  const match = /^Bearer\s+((?:aura_live_|sk-aura-)[A-Za-z0-9_-]{40,})\s*$/i.exec(authorization);
   if (!match) return json({ error: { message: "유효한 Aura API 키가 필요합니다.", type: "authentication_error", code: "invalid_api_key" } }, 401);
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishable = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !publishable) return json({ error: { message: "API 인증 서버 설정이 누락되었습니다.", type: "server_error" } }, 503);
 
-  // API key issuance and verification both hash the complete sk-aura-... value as UTF-8 -> lowercase SHA-256 hex.
+  // Legacy Aura keys (aura_live_) and OpenAI-compatible keys (sk-aura-) are both verified by full-key SHA-256.
   const hash = createHash("sha256").update(match[1], "utf8").digest("hex");
   // The table's anon RLS policies intentionally require this exact hash header for a scoped lookup/update.
   const verifier = createSupabaseClient(url, publishable, {
