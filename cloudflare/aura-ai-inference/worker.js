@@ -19,7 +19,7 @@ const worker = {
           return "";
         }
         if (value.type === "text" && typeof value.text === "string") return value.text.trim();
-        const preferredKeys = ["text", "value", "output_text", "generated_text", "answer", "response", "parts", "segments", "content", "output", "data", "items", "choices", "message", "result", "completion"];
+        const preferredKeys = ["text", "output_text", "generated_text", "answer", "content", "output", "parts", "segments", "choices", "message", "result", "data", "items", "value", "response", "completion"];
         const keys = [...preferredKeys, ...Object.keys(value).filter(key => !preferredKeys.includes(key))];
         for (const key of keys) {
           if (/^(reasoning|reasoning_content|analysis|thinking|prompt|messages|refusal)$/i.test(key)) continue;
@@ -34,7 +34,7 @@ const worker = {
       const message = choices?.[0]?.message;
       const extractedContent = visit(message?.content);
       if (extractedContent) return extractedContent;
-      const direct = [result?.response, result?.result?.response, result?.output_text, result?.result?.output_text];
+      const direct = [result?.output_text, result?.result?.output_text, result?.response, result?.result?.response];
       for (const item of direct) {
         const found = visit(item);
         if (found) return found;
@@ -194,7 +194,7 @@ const worker = {
             content = candidate.trim();
             break;
           }
-          console.warn("Aura returned empty text; retry", attempt + 1, "resultKeys", Object.keys(result || {}).join(","));
+          console.warn("Aura returned empty text; retry", attempt + 1, "responseKeys", Object.keys(result || {}).join(","));
         } catch (error) {
           console.warn("Aura inference attempt failed", attempt + 1, error?.message || "unknown");
         }
