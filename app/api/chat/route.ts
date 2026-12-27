@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { validateMessages } from "@/lib/chat/validation";
+import type { ChatMessage } from "@/lib/chat/types";
 import { sanitizeModelOutput } from "@/lib/chat/privacy";
 import { isRestrictedSearchQuery, matchesEntityEvidence, searchWeb, shouldSearchWeb, type WebSource } from "@/lib/chat/web-search";
 
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
   }
 
   const record = body as Record<string, unknown>;
-  const messages = validateMessages(record.messages);
+  let messages: ChatMessage[] = validateMessages(record.messages) ?? [];
 
   if (!messages) {
     return json({ error: "메시지 형식 또는 전체 길이가 제한을 초과했습니다." }, 400);
@@ -119,6 +120,21 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (error || !data) return json({ error: "대화를 찾을 수 없습니다." }, 404);
+    // Restore prior turns from Supabase even when the browser submits only the latest turn.
+    const { data: savedMessages, error: historyError } = await supabase.from("messages")
+      .select("role,content").eq("conversation_id", record.conversationId).eq("user_id", user.id)
+      .order("created_at", { ascending: true }).limit(200);
+    if (historyError) {
+      console.error("[chat] conversation context lookup failed", historyError.code ?? "unknown");
+      return json({ error: "?? ?? ??? ???? ?????." }, 503);
+    }
+    const saved = (savedMessages ?? []).filter(item =>
+      (item.role === "user" || item.role === "assistant") && typeof item.content === "string"
+    ).map(item => ({ id: crypto.randomUUID(), role: item.role as "user" | "assistant", content: item.content }));
+    const latestUser = [...messages].reverse().find(item => item.role === "user");
+    const alreadySaved = Boolean(latestUser && saved.length && saved[saved.length - 1].role === "user" && saved[saved.length - 1].content === latestUser.content);
+    messages = [...saved, ...(latestUser && !alreadySaved ? [latestUser] : [])];
+    if (!messages.length) return json({ error: "??? ??? ???? ????." }, 400);
   }
 
   const endpointMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
