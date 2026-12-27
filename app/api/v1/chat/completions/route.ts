@@ -61,6 +61,10 @@ export async function POST(request: Request) {
   try { body = await request.json() as Record<string, unknown>; }
   catch { return json({ error: { message: "JSON 요청 본문이 필요합니다.", type: "invalid_request_error" } }, 400); }
   if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 32) return json({ error: { message: "messages는 1~32개 항목이어야 합니다.", type: "invalid_request_error" } }, 400);
+  const requestedModel = typeof body.model === "string" ? body.model : "aura";
+  if (!["aura", "aura-vision"].includes(requestedModel)) {
+    return json({ error: { message: "지원하지 않는 모델입니다. 사용 가능한 모델: aura, aura-vision", type: "invalid_request_error", code: "model_not_found" } }, 404);
+  }
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
   const imagePayloads: Array<{ data: string; mimeType: string }> = [];
@@ -70,7 +74,9 @@ export async function POST(request: Request) {
     if (typeof urlValue !== "string") throw new Error("INVALID_IMAGE");
     const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(urlValue);
     if (!match) throw new Error("INVALID_IMAGE");
-    const data = match[2];
+    const rawData = match[2];
+    if (rawData.length % 4 === 1) throw new Error("INVALID_IMAGE");
+    const data = rawData + "=".repeat((4 - rawData.length % 4) % 4);
     imageBytes += Math.floor(data.length * 3 / 4);
     if (imagePayloads.length >= 8 || imageBytes > 8_000_000) throw new Error("IMAGE_LIMIT");
     imagePayloads.push({ data, mimeType: match[1].toLowerCase() });
@@ -167,7 +173,7 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
       body: JSON.stringify({
-        model: "aura",
+        model: requestedModel,
         messages,
         ...(imagePayloads.length ? { images: imagePayloads } : {}),
         max_tokens: maxTokens,
@@ -191,7 +197,7 @@ export async function POST(request: Request) {
       id: "chatcmpl_" + crypto.randomUUID().replace(/-/g, ""),
       object: "chat.completion",
       created: Math.floor(Date.now() / 1000),
-      model: "aura",
+      model: imagePayloads.length > 0 ? "aura-vision" : requestedModel,
       choices: [{ index: 0, message: { role: "assistant", content: safe.content }, finish_reason: payload.choices?.[0]?.finish_reason ?? "stop" }],
       sources,
       privacy_blocked: safe.blocked,
