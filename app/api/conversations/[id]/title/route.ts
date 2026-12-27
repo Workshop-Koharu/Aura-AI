@@ -72,7 +72,8 @@ export async function POST(request: Request, context: Context) {
         const raw = payload.choices?.[0]?.message?.content;
         if (typeof raw === "string") {
           const clean = normalizeTitle(raw);
-          if (clean.length >= 3 && !/[.!?。！？]$/.test(clean)) title = clean;
+          const koreanChars = (clean.match(/[?-?]/g) || []).length;
+          if (clean.length >= 3 && koreanChars >= 2 && !/[.!????]$/.test(clean)) title = clean;
         }
       }
     } catch {
