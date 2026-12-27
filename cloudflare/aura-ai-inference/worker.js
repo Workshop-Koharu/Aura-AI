@@ -4,6 +4,10 @@ const worker = {
     const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
     const respond = (data, status = 200) => new Response(JSON.stringify(data), { status, headers });
     const extractGeneratedText = (result) => {
+      const directMessageContent = result?.choices?.[0]?.message?.content ?? result?.result?.choices?.[0]?.message?.content;
+      if (typeof directMessageContent === "string" && directMessageContent.trim()) return directMessageContent.trim();
+      const directResponse = result?.response ?? result?.result?.response ?? result?.output_text ?? result?.result?.output_text;
+      if (typeof directResponse === "string" && directResponse.trim()) return directResponse.trim();
       const visited = new Set();
       const isReasoningPart = (value) => typeof value?.type === "string" && /reasoning|analysis|thinking|summary|refusal/i.test(value.type);
       const visit = (value, depth = 0) => {
@@ -34,7 +38,7 @@ const worker = {
       const message = choices?.[0]?.message;
       const extractedContent = visit(message?.content);
       if (extractedContent) return extractedContent;
-      const direct = [result?.output_text, result?.result?.output_text, result?.response, result?.result?.response];
+      const direct = [result?.response, result?.result?.response, result?.output_text, result?.result?.output_text];
       for (const item of direct) {
         const found = visit(item);
         if (found) return found;
@@ -178,7 +182,7 @@ const worker = {
       temperature: 0.45,
       top_p: 0.9
     };
-    if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME; else options.reasoning = body.reasoning === true ? "high" : "low";
+    if (env.AURA_LORA_NAME) options.lora = env.AURA_LORA_NAME;
     try {
       let result;
       let content = "";
@@ -200,11 +204,6 @@ const worker = {
         }
       }
       const latestQuestion = messages.filter(message => message.role === "user").slice(-1)[0]?.content || "";
-      const shortAnswer = content.trim().length < 18 && latestQuestion.trim().length > 24;
-      if (shortAnswer) {
-        console.warn("Aura returned an implausibly short answer; trying fallback model");
-        content = "";
-      }
       if (!content) {
         try {
           console.warn("Primary text model returned no answer; trying low-cost fallback model");

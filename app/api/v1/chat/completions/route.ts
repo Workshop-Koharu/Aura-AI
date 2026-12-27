@@ -142,7 +142,7 @@ export async function POST(request: Request) {
     });
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
-      console.error("[api] Aura inference failed", upstream.status, detail.slice(0, 1600));
+      console.error("[api] Aura inference failed", upstream.status, detail.slice(0, 300));
       return json({ error: { message: upstream.status === 429 ? "Aura API 요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요." : "Aura가 답변을 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.", type: "upstream_error" } }, upstream.status === 429 ? 429 : 502);
     }
     const payload = await upstream.json() as { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> };
