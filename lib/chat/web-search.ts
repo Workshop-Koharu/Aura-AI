@@ -151,12 +151,18 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
     let description = "";
     let keywords = "";
     let socialTitle = "";
+    let publishedAt = source.publishedAt;
     for (const tag of tags) {
       const key = (htmlAttribute(tag, "property") || htmlAttribute(tag, "name")).toLocaleLowerCase();
       const value = cleanText(htmlAttribute(tag, "content"));
       if (!description && ["og:description", "description", "twitter:description", "article:description"].includes(key)) description = value;
       if (!keywords && key === "keywords") keywords = value;
       if (!socialTitle && ["og:title", "twitter:title"].includes(key)) socialTitle = value;
+      if (!publishedAt && ["article:published_time", "date", "pubdate", "datepublished", "og:updated_time"].includes(key) && value) publishedAt = value;
+    }
+    if (!publishedAt) {
+      const timeValue = /<time\b[^>]*datetime=["']([^"']+)["']/i.exec(html)?.[1];
+      if (timeValue) publishedAt = decodeXml(timeValue);
     }
     const pageTitle = cleanText(tagValue(html, "title"));
     const article = /<article\b[^>]*>[\s\S]*?<\/article>/i.exec(html)?.[0] ?? html;
@@ -176,7 +182,8 @@ async function enrichSource(source: WebSource): Promise<WebSource> {
       title: (source.title || socialTitle || pageTitle).slice(0, 240),
       url: finalUrl,
       snippet: ([source.snippet, pageTitle, description, keywords, paragraphs].filter(Boolean).join(" | ")).slice(0, 900),
-      domain
+      domain,
+      ...(publishedAt ? { publishedAt } : {})
     };
   } catch {
     return source;
@@ -242,11 +249,11 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   const broadQuery = terms.slice(0, Math.min(5, terms.length)).join(" ");
   const queries = [...new Set(rosterIntent ? [normalized, coreQuery, '"' + coreQuery + '"' ] : [normalized, coreQuery, broadQuery])].filter(Boolean).slice(0, 3);
   const candidates: WebSource[] = [];
+  // DuckDuckGo is the primary web search provider. Its one-week filter keeps
+  // ordinary results recent; Google News RSS is only a dated-news supplement.
   const urls = [
-    { url: "https://www.bing.com/search?q=" + encodeURIComponent(queries[0] || normalized), kind: "bing" as const },
-    { url: "https://www.google.com/search?q=" + encodeURIComponent(queries[0] || normalized), kind: "google" as const },
-    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[2] || queries[1] || queries[0] || normalized), kind: "ddg" as const },
-    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent(queries[0] || normalized) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
+    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[0] || normalized) + "&df=w", kind: "ddg" as const },
+    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent((queries[0] || normalized) + " when:7d") + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
   ];
 
   const responses = await Promise.allSettled(urls.map(item => fetch(item.url, {
@@ -258,7 +265,7 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
     if (response.status !== "fulfilled" || !response.value.ok) continue;
     try {
       const body = (await response.value.text()).slice(0, 1_500_000);
-      const parsed = urls[index].kind === "bing" ? parseBingHtml(body) : urls[index].kind === "google" ? parseGoogleHtml(body) : urls[index].kind === "ddg" ? parseDuckDuckGoHtml(body) : parseFeed(body);
+      const parsed = urls[index].kind === "ddg" ? parseDuckDuckGoHtml(body) : parseFeed(body);
       for (const source of parsed) if (!candidates.some(item => item.url === source.url)) candidates.push(source);
     } catch { /* skip malformed search responses */ }
   }
