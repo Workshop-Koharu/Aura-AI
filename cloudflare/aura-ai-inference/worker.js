@@ -177,10 +177,18 @@ const worker = {
 
     const model = env.AURA_LORA_NAME ? "@cf/mistral/mistral-7b-instruct-v0.2-lora" : "@cf/openai/gpt-oss-20b";
     const fallbackModel = "@cf/meta/llama-3.1-8b-instruct";
-    const messages = body.messages.map(message => ({
+    const normalizedMessages = body.messages.map(message => ({
       role: ["system", "user", "assistant"].includes(message.role) ? message.role : "user",
       content: String(message.content || "").slice(0, 16000)
     }));
+    const systemContent = normalizedMessages.filter(message => message.role === "system").map(message => message.content).join("\n\n").slice(0, 8000);
+    let historyBudget = 12000;
+    const recentHistory = normalizedMessages.filter(message => message.role !== "system").reverse().map(message => {
+      const content = message.content.slice(-historyBudget);
+      historyBudget -= content.length;
+      return { role: message.role, content };
+    }).filter(message => message.content.length > 0).reverse();
+    const messages = [{ role: "system", content: systemContent }, ...recentHistory];
     const options = {
       messages,
       max_tokens: Math.min(4096, Math.max(256, Number(body.max_tokens) || 3072)),
@@ -229,6 +237,25 @@ const worker = {
           console.error("Fallback text model failed", error?.message || "unknown");
         }
       }
+      if (!content) {
+        try {
+          console.warn("Aura compact fallback model engaged after empty primary and llama responses");
+          const compactMessages = messages.slice(-10).map(message => ({ role: message.role, content: String(message.content || "").slice(-2500) }));
+          result = await env.AI.run("@cf/openai/gpt-oss-20b", {
+            messages: compactMessages,
+            max_tokens: 900,
+            temperature: 0.2,
+            top_p: 0.8
+          });
+          const compactCandidate = extractGeneratedText(result);
+          if (typeof compactCandidate === "string" && compactCandidate.trim()) {
+            content = compactCandidate.trim();
+            responseModel = "@cf/openai/gpt-oss-20b";
+          }
+        } catch (error) {
+          console.error("Aura compact fallback failed", error?.message || "unknown");
+        }
+      }
       if (!content) return respond({ error: "Aura returned an empty response" }, 502);
       content = await regenerateCompleteAnswer(model, messages, content, options.max_tokens);
       const latestUserText = messages.filter(message => message.role === "user").slice(-1).map(message => message.content).join(" ");
@@ -258,7 +285,7 @@ const worker = {
       return respond({
         id: "chatcmpl-" + crypto.randomUUID(),
         object: "chat.completion",
-        model: env.AURA_LORA_NAME ? "aura-mistral-7b" : responseModel === fallbackModel ? "aura-llama-3.1-8b-fallback" : "aura-gpt-oss-20b",
+        model: env.AURA_LORA_NAME && responseModel === model ? "aura-mistral-7b" : responseModel === fallbackModel ? "aura-llama-3.1-8b-fallback" : "aura-gpt-oss-20b-fallback",
         choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
         usage: result.usage || null
       });
