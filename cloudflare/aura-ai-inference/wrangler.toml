@@ -1,7 +1,11 @@
-name = "aura-ai-inference"
+﻿name = "aura-ai-inference"
 main = "worker.js"
 compatibility_date = "2026-12-12"
 workers_dev = true
 
 [ai]
 binding = "AI"
+
+[vars]
+AURA_LORA_NAME = "aura-korean-mistral-v2-20270102"
+
