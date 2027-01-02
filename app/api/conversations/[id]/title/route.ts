@@ -16,7 +16,7 @@ function fallbackTitle(value: string) {
     .trim();
   if (!cleaned) return DEFAULT_TITLE;
   const firstSentence = cleaned.split(/[.!?。！？]/)[0]?.trim() || cleaned;
-  return firstSentence.length > 28 ? firstSentence.slice(0, 27).trimEnd() + "…" : firstSentence;
+  return firstSentence.length > 18 ? firstSentence.slice(0, 17).trimEnd() + "…" : firstSentence;
 }
 
 function normalizeTitle(value: string) {
@@ -27,7 +27,7 @@ function normalizeTitle(value: string) {
     .replace(/^(?:title|제목)\s*[:：-]\s*/i, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 32);
+    .slice(0, 18);
 }
 
 export async function POST(request: Request, context: Context) {
@@ -58,7 +58,7 @@ export async function POST(request: Request, context: Context) {
         body: JSON.stringify({
           model: "aura",
           messages: [
-            { role: "system", content: "You create concise Korean conversation titles. Output exactly one natural Korean title, 8 to 22 characters when possible. Summarize the actual topic, preserve proper nouns, do not answer the question, and do not add quotes, labels, explanations, markdown, or English unless the topic requires it." },
+            { role: "system", content: "You create concise Korean conversation titles. Output exactly one natural Korean title, 4 to 16 characters when possible. Summarize the actual topic, preserve proper nouns, do not answer the question, and do not add quotes, labels, explanations, markdown, or English unless the topic requires it." },
             { role: "user", content: "\uB2E4\uC74C \uB300\uD654\uC758 \uC8FC\uC81C\uB97C \uD55C\uAD6D\uC5B4 \uC81C\uBAA9 \uD558\uB098\uB85C \uC694\uC57D\uD558\uC138\uC694.\n\uC0AC\uC6A9\uC790: " + first + "\n\uC5B4\uC2DC\uC2A4\uD134\uD2B8: " + answer }
           ],
           max_tokens: 48,
@@ -72,8 +72,8 @@ export async function POST(request: Request, context: Context) {
         const raw = payload.choices?.[0]?.message?.content;
         if (typeof raw === "string") {
           const clean = normalizeTitle(raw);
-          const koreanChars = (clean.match(/[?-?]/g) || []).length;
-          if (clean.length >= 3 && koreanChars >= 2 && !/[.!????]$/.test(clean)) title = clean;
+          const koreanChars = (clean.match(/[\uAC00-\uD7A3]/g) || []).length;
+          if (clean.length >= 3 && koreanChars >= 2 && !/[.!?。！？]$/.test(clean)) title = clean;
         }
       }
     } catch {

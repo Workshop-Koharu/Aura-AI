@@ -68,7 +68,7 @@ function relevance(query: string, source: WebSource) {
   const noisePenalty = /(할인|특가|쿠폰|구매|쇼핑|가격비교|중고|광고)/i.test(source.title) ? 0.18 : 0;
   const published = source.publishedAt ? Date.parse(source.publishedAt) : Number.NaN;
   const ageDays = Number.isFinite(published) ? Math.max(0, (Date.now() - published) / 86_400_000) : Number.POSITIVE_INFINITY;
-  const freshnessBoost = ageDays <= 1 ? 0.16 : ageDays <= 7 ? 0.12 : ageDays <= 30 ? 0.07 : ageDays <= 180 ? 0.02 : 0;
+  const freshnessBoost = ageDays <= 1 ? 0.28 : ageDays <= 3 ? 0.23 : ageDays <= 7 ? 0.18 : ageDays <= 30 ? 0.10 : ageDays <= 180 ? 0.02 : 0;
   return Math.max(0, Math.min(1, coverage * 0.65 + titleCoverage * 0.35 + exactPhrase + rosterEvidence + freshnessBoost - noisePenalty));
 }
 function parseFeed(xml: string): WebSource[] {
@@ -251,9 +251,12 @@ export async function searchWeb(query: string): Promise<WebSource[]> {
   const candidates: WebSource[] = [];
   // DuckDuckGo is the primary web search provider. Its one-week filter keeps
   // ordinary results recent; Google News RSS is only a dated-news supplement.
+  const latestIntent = /latest|breaking|today|current|right now|this hour|최신|속보|오늘|방금|현재|지금|실시간|최근 소식/i.test(normalized);
+  const dateFilter = latestIntent ? "d" : "w";
+  const newsWindow = latestIntent ? "1d" : "7d";
   const urls = [
-    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[0] || normalized) + "&df=w", kind: "ddg" as const },
-    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent((queries[0] || normalized) + " when:7d") + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
+    { url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(queries[0] || normalized) + "&df=" + dateFilter, kind: "ddg" as const },
+    ...(!rosterIntent ? [{ url: "https://news.google.com/rss/search?q=" + encodeURIComponent((queries[0] || normalized) + " when:" + newsWindow) + "&hl=ko&gl=KR&ceid=KR:ko", kind: "rss" as const }] : [])
   ];
 
   const responses = await Promise.allSettled(urls.map(item => fetch(item.url, {
