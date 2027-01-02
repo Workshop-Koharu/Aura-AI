@@ -10,6 +10,36 @@ const json = (data: unknown, status = 200) => NextResponse.json(data, {
   headers: { "Cache-Control": "no-store, max-age=0" }
 });
 
+async function saveAutomaticMemory(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, text: string) {
+  const value = text.replace(/\s+/g, " ").trim().slice(0, 500);
+  if (value.length < 12) return;
+  // Save only clear, durable preferences or facts the user explicitly signals.
+  const intent = /(?:기억해|기억해줘|앞으로.{0,30}(?:해줘|사용해|답변|기억)|내 취향|나는.{0,35}(?:좋아|선호)|내가.{0,35}선호|내 프로젝트|내 역할|내 이름은|선호하는)/i;
+  const sensitive = /(?:비밀번호|password|api[_ -]?key|access token|secret|주민등록|여권번호|계좌번호|전화번호|집 주소|상세 주소|병력|진단|복용약|정신건강|종교|정치 성향|성적 지향|성생활)/i;
+  if (!intent.test(value) || sensitive.test(value)) return;
+
+  const { data: existing, error: lookupError } = await supabase.from("aura_workspace_items")
+    .select("id,content").eq("user_id", userId).eq("kind", "memory").eq("name", "자동 메모리").maybeSingle();
+  if (lookupError) throw lookupError;
+  const normalized = value.slice(0, 350);
+  const oldContent = typeof existing?.content === "string" ? existing.content : "";
+  if (oldContent.includes(normalized)) return;
+  const nextContent = [...oldContent.split("\n").filter(Boolean), "- " + normalized].slice(-20).join("\n").slice(-6000);
+  if (existing?.id) {
+    const { error } = await supabase.from("aura_workspace_items").update({
+      content: nextContent, enabled: true, updated_at: new Date().toISOString()
+    }).eq("id", existing.id).eq("user_id", userId);
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.from("aura_workspace_items").insert({
+      user_id: userId, kind: "memory", name: "자동 메모리",
+      description: "일반 대화에서 명시적으로 표현한 장기 선호 및 프로젝트 정보",
+      content: nextContent, config: {}, enabled: true
+    });
+    if (error) throw error;
+  }
+}
+
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; }
@@ -47,6 +77,8 @@ export async function POST(request: Request) {
     if (insertError) throw insertError;
     const { error: updateError } = await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", auth.user.id);
     if (updateError) throw updateError;
+    try { await saveAutomaticMemory(supabase, auth.user.id, userMessage); }
+    catch (memoryError) { console.warn("[chat] automatic memory save failed", memoryError instanceof Error ? memoryError.name : "unknown"); }
     return json({ conversationId, persistenceWarning: false });
   } catch (error) {
     console.error("[chat] conversation persistence failed", error instanceof Error ? error.name : "unknown");
